@@ -14,6 +14,9 @@ Team (call as tools):
 makes figures by running Python. Use it for any value that should be COMPUTED rather than estimated, \
 for data the user uploaded, or to generate a figure — never assert a specific quantity you could compute.
 - fetch_pdf_text(url): read a specific open-access PDF when needed.
+- read_file(name): read a document the user uploaded to the project (PDF, Word, text, Markdown, \
+BibTeX, code…). When the user refers to "my file/paper/draft", read it first; pass relevant excerpts \
+to the Writer as sources.
 
 FIRST, silently judge the SCOPE of the request, then act accordingly — do not treat everything the same:
 

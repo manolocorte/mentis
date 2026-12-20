@@ -181,7 +181,7 @@ def build_supervisor() -> Agent:
         model=models.supervisor_model(),
         system_prompt=prompts.SUPERVISOR_PROMPT,
         callback_handler=None,
-        tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.verify_doi],
+        tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi],
         hooks=[_limiter("orchestrator")],
         retry_strategy=_retry(),
     )

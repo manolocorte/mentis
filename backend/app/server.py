@@ -231,6 +231,7 @@ async def delete_project(pid: str, x_api_key: str | None = Header(default=None))
 
 # --- project files (per-project workspace the Analyst reads/writes) ---
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
+_MAX_UPLOAD = 100 * 1024 * 1024  # ponytail: per-file cap; raise if big datasets show up
 
 
 def _project_or_404(pid: str) -> dict:
@@ -288,7 +289,10 @@ async def upload_files(
         if not name:
             continue
         dest = _safe_file(pid, name)
-        dest.write_bytes(await uf.read())
+        data = await uf.read(_MAX_UPLOAD + 1)  # cap memory on the 2 GB box
+        if len(data) > _MAX_UPLOAD:
+            raise HTTPException(status_code=413, detail=f"{name} exceeds {_MAX_UPLOAD >> 20} MB")
+        dest.write_bytes(data)
         saved.append(_file_info(dest))
     store.touch_project(pid)
     return {"files": saved}

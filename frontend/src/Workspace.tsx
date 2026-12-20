@@ -162,7 +162,7 @@ function FilesPanel({
         <p className="text-sm text-stone-600 dark:text-stone-300">
           Drop files here, or <span className="text-mentis-700 dark:text-mentis-300 underline underline-offset-2">browse</span>
         </p>
-        <p className="font-mono text-[0.65rem] text-stone-400">Spreadsheets · CSV · images</p>
+        <p className="font-mono text-[0.65rem] text-stone-400">Any file · PDF · Word · spreadsheets · images · text</p>
         <input
           type="file"
           multiple

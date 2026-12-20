@@ -177,6 +177,51 @@ def fetch_pdf_text(url: str, max_chars: int = 8000) -> str:
     return text[:max_chars] if text.strip() else "PDF had no extractable text."
 
 
+def _extract_text(path) -> str:
+    """Best-effort text from an uploaded file: PDF, Word, or anything that decodes as text.
+    Spreadsheets/images/other binaries return "" — those go through the Analyst sandbox."""
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        from pypdf import PdfReader
+
+        return "\n".join((p.extract_text() or "") for p in PdfReader(str(path)).pages)
+    if suffix == ".docx":
+        from docx import Document
+
+        doc = Document(str(path))
+        cells = (c.text for t in doc.tables for r in t.rows for c in r.cells)
+        return "\n".join([p.text for p in doc.paragraphs] + list(cells))
+    data = path.read_bytes()
+    if b"\x00" in data[:4096]:  # ponytail: NUL-byte sniff = binary; good enough for user uploads
+        return ""
+    return data.decode("utf-8", errors="replace")
+
+
+@tool
+def read_file(name: str, max_chars: int = 12000) -> str:
+    """Read the text of a file the user uploaded to this project (PDF, Word .docx, Markdown,
+    plain text, CSV, JSON, LaTeX, BibTeX, source code, …) by its exact filename. For
+    spreadsheets, images or numeric processing use analyze() instead.
+    """
+    from pathlib import Path
+
+    from . import sandbox
+
+    ws = sandbox.current_workspace().resolve()
+    path = (ws / Path(name).name).resolve()
+    if ws not in path.parents or not path.is_file():
+        files = sorted(p.name for p in ws.iterdir() if p.is_file())
+        return f"no such file '{name}'. Uploaded files: {', '.join(files) or '(none)'}"
+    try:
+        text = _extract_text(path)
+    except Exception as e:  # noqa: BLE001
+        return f"could not read '{path.name}': {e}"
+    if not text.strip():
+        return f"'{path.name}' has no extractable text (binary/spreadsheet/image?) — use analyze()."
+    more = f"\n\n[truncated: {len(text)} chars total]" if len(text) > max_chars else ""
+    return text[:max_chars] + more
+
+
 def _run_python_impl(code: str) -> str:
     from . import sandbox
 
