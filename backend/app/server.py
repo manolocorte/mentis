@@ -113,12 +113,16 @@ def _build_prompt(
         parts.append("PROJECT BRIEF (the paper you are helping with):\n" + project["brief"])
     if files:
         parts.append(
-            "FILES UPLOADED TO THIS PROJECT (the Analyst can read these via analyze()):\n"
-            + ", ".join(files)
+            "FILES UPLOADED TO THIS PROJECT (read documents with read_file(name); "
+            "spreadsheets/images via analyze()):\n" + ", ".join(files)
         )
     if history:
         convo = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in history)
         parts.append("CONVERSATION SO FAR:\n" + convo)
+    if history and history[-1]["role"] == "assistant" and "?" in history[-1]["content"][-400:]:
+        # The user is answering our question. Without this, gpt-oss keeps asking more questions.
+        message += ("\n\n(This answers your question above. Proceed with the task now using sensible "
+                    "defaults for anything still open, stated in one line. Do not ask another question.)")
     parts.append("CURRENT REQUEST:\n" + message)
     return "\n\n".join(parts)
 
