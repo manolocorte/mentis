@@ -116,7 +116,8 @@ def _derive_title(message: str) -> str:
 
 
 def _build_prompt(
-    project: dict | None, history: list[dict], message: str, files: list[str] | None = None
+    project: dict | None, history: list[dict], message: str, files: list[str] | None = None,
+    notes: str = "",
 ) -> str:
     """Compose the agent prompt with project brief + recent history (continuity)."""
     from datetime import date
@@ -125,6 +126,8 @@ def _build_prompt(
     parts: list[str] = [f"TODAY: {date.today().isoformat()}"]
     if project and project.get("brief"):
         parts.append("PROJECT BRIEF (the paper you are helping with):\n" + project["brief"])
+    if notes:
+        parts.append(notes)
     if files:
         parts.append(
             "FILES UPLOADED TO THIS PROJECT (read documents with read_file(name); "
@@ -337,6 +340,19 @@ async def delete_file(pid: str, name: str, x_api_key: str | None = Header(defaul
     return {"ok": True}
 
 
+@app.get("/projects/{pid}/notes")
+async def list_notes(pid: str, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    return {"notes": store.list_notes(pid)}
+
+
+@app.delete("/projects/{pid}/notes/{nid}")
+async def delete_note(pid: str, nid: str, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    store.delete_note(pid, nid)
+    return {"ok": True}
+
+
 @app.get("/projects/{pid}/conversations")
 async def list_conversations(pid: str, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
@@ -408,14 +424,57 @@ def _prepare_turn(message: str, conversation_id: str | None):
     store.add_message(conv["id"], "user", message)
     ws = workspace_for(project["id"])
     ws_files = sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
-    prompt = _build_prompt(project, history, message, ws_files)
+    prompt = _build_prompt(project, history, message, ws_files,
+                           _notebook_context(store.list_notes(project["id"]), message))
     return project, conv, prompt
+
+
+NOTES_BUDGET = 6000  # chars of note bodies injected per turn (~1.5k tokens)
+
+
+def _age(ts: float) -> str:
+    days = int((time.time() - ts) // 86400)
+    return "" if days <= 1 else f" (saved {days} days ago — re-check if time-sensitive)"
+
+
+def _notebook_context(notes: list[dict], message: str) -> str:
+    """Project notebook for the prompt, Claude-Code style: an index of every note (cheap) plus
+    the bodies that matter. Preferences always; the rest all fit until the budget is hit, then a
+    cheap model picks up to 5 relevant ones (keywords can't tell "use X" from "never use X")."""
+    if not notes:
+        return ""
+    prefs = [n for n in notes if n["kind"] == "preference"]
+    rest = [n for n in notes if n["kind"] != "preference"]
+    if sum(len(n["body"]) for n in notes) > NOTES_BUDGET and len(rest) > 5:
+        rest = _select_notes(rest, message)
+    shown = prefs + rest
+    lines = ["PROJECT NOTEBOOK (saved in earlier conversations):"]
+    lines += [f"- [{n['kind']}] {n['title']}{_age(n['updated_at'])}: {n['body']}" for n in shown]
+    hidden = [n for n in notes if n not in shown]
+    if hidden:
+        lines.append("Other notes (titles only): " + "; ".join(n["title"] for n in hidden[:40]))
+    return "\n".join(lines)[: NOTES_BUDGET + 2000]
+
+
+def _select_notes(notes: list[dict], message: str) -> list[dict]:
+    from .models import converse_text, validator_models
+
+    manifest = "\n".join(f"{i}: [{n['kind']}] {n['title']}" for i, n in enumerate(notes))
+    try:
+        raw = converse_text(
+            "You pick which saved research notes are relevant to a request. Be conservative: "
+            "skip anything not clearly useful. Reply with ONLY a JSON list of up to 5 numbers.",
+            f"REQUEST: {message[:1500]}\n\nNOTES:\n{manifest}", validator_models(), max_tokens=60)
+        picked = [int(i) for i in json.loads(re.search(r"\[[\d,\s]*\]", raw).group(0))]
+        return [notes[i] for i in picked[:5] if 0 <= i < len(notes)]
+    except Exception:  # noqa: BLE001 — selection is a nicety: fall back to the newest
+        return notes[:5]
 
 
 @app.post("/chat/stream")
 async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
-    project, conv, prompt = _prepare_turn(req.message, req.conversation_id)
+    project, conv, prompt = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
     cid, pid = conv["id"], project["id"]
     title = conv.get("title")
     sources_keys = project.get("sources") or ["openalex"]
@@ -473,7 +532,7 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
 @app.post("/jobs")
 async def submit_job(req: JobRequest, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
-    project, conv, prompt = _prepare_turn(req.message, req.conversation_id)
+    project, conv, prompt = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
     job = store.create_job(project["id"], conv["id"], req.message)
     sources_keys = project.get("sources") or ["openalex"]
     asyncio.create_task(_run_job(job["id"], project["id"], conv["id"], prompt, sources_keys))

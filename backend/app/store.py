@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS library (
   verified INTEGER, created_at REAL,
   PRIMARY KEY (project_id, dedup_key)
 );
+CREATE TABLE IF NOT EXISTS notes (
+  id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT, title TEXT, body TEXT,
+  created_at REAL, updated_at REAL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY, username TEXT, created_at REAL, expires_at REAL
 );
@@ -220,6 +224,32 @@ class Store:
                         1 if s.get("verified") else 0, now, s.get("url", ""),
                     ),
                 )
+
+    # --- project notebook (memory across conversations) ---
+    def add_note(self, project_id: str, kind: str, title: str, body: str) -> dict:
+        """Upsert by title: re-remembering a topic updates it instead of duplicating."""
+        now = time.time()
+        with self._conn() as c:
+            row = c.execute("SELECT id FROM notes WHERE project_id=? AND lower(title)=lower(?)",
+                            (project_id, title)).fetchone()
+            if row:
+                c.execute("UPDATE notes SET kind=?, body=?, updated_at=? WHERE id=?", (kind, body, now, row["id"]))
+                nid = row["id"]
+            else:
+                nid = uuid.uuid4().hex
+                c.execute("INSERT INTO notes(id,project_id,kind,title,body,created_at,updated_at) "
+                          "VALUES(?,?,?,?,?,?,?)", (nid, project_id, kind, title, body, now, now))
+        return {"id": nid, "kind": kind, "title": title, "body": body, "updated_at": now}
+
+    def list_notes(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT id,kind,title,body,updated_at FROM notes WHERE project_id=? "
+                             "ORDER BY updated_at DESC", (project_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def delete_note(self, project_id: str, note_id: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM notes WHERE project_id=? AND id=?", (project_id, note_id))
 
     def get_library(self, project_id: str) -> list[dict]:
         with self._conn() as c:

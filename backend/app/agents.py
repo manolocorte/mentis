@@ -275,7 +275,7 @@ def build_supervisor() -> Agent:
         system_prompt=system,
         callback_handler=None,
         tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi,
-               tools.update_plan],
+               tools.update_plan, tools.remember],
         hooks=[_limiter("orchestrator", ORCHESTRATOR_STEPS)],
         retry_strategy=_retry(),
     )

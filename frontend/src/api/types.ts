@@ -99,3 +99,11 @@ export interface PlanStep {
   step: string
   status: 'pending' | 'in_progress' | 'done'
 }
+
+export interface Note {
+  id: string
+  kind: 'preference' | 'finding' | 'dead_end' | 'reference'
+  title: string
+  body: string
+  updated_at: number
+}

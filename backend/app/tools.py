@@ -171,6 +171,32 @@ def _window(text: str, offset: int, max_chars: int) -> str:
     return part
 
 
+_NOTE_KINDS = {"preference", "finding", "dead_end", "reference"}
+
+
+@tool
+def remember(kind: str, title: str, body: str) -> str:
+    """Save a note to this project's notebook so future conversations know it. kind:
+    "preference" (how the user wants things: style, units, trusted journals, methods),
+    "finding" (a key verified result WITH its citation/DOI), "dead_end" (searched and not found,
+    paywalled, wrong approach — and why), "reference" (a key dataset, paper or tool to reuse).
+    Use a short topic title; saving the same title again updates that note. Never save what is
+    already in the uploaded files or the conversation itself.
+    """
+    from . import sandbox
+    from .store import get_store
+
+    pid = sandbox.current_workspace().name
+    if pid == "_scratch":
+        return "no project open: nothing saved"
+    kind = kind if kind in _NOTE_KINDS else "finding"
+    title, body = title.strip()[:120], body.strip()[:1500]
+    if not title or not body:
+        return "need a title and a body"
+    get_store().add_note(pid, kind, title, body)
+    return f"Saved to the project notebook: [{kind}] {title}"
+
+
 _PLAN_STATUS = {"pending", "in_progress", "done"}
 
 

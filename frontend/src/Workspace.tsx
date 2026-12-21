@@ -9,6 +9,7 @@ import {
   Loader2,
   LogOut,
   Moon,
+  BookMarked,
   NotebookPen,
   Paperclip,
   Pencil,
@@ -30,6 +31,8 @@ import {
   fileUrl,
   getConversationMessages,
   getLibrary,
+  listNotes,
+  deleteNote,
   getSourceProviders,
   listConversations,
   listFiles,
@@ -43,6 +46,7 @@ import {
 import type {
   Conversation,
   LibrarySource,
+  Note,
   Project,
   ProjectFile,
   SourceProvider,
@@ -92,6 +96,39 @@ function PanelHeading({ title, sub }: { title: string; sub?: string }) {
     <div className="mb-5">
       <h2 className="font-serif text-2xl text-stone-900 dark:text-stone-100">{title}</h2>
       {sub && <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">{sub}</p>}
+    </div>
+  )
+}
+
+const NOTE_KIND: Record<Note['kind'], string> = {
+  preference: 'Preference', finding: 'Finding', dead_end: 'Dead end', reference: 'Reference',
+}
+
+function NotebookPanel({ notes, onDelete }: { notes: Note[]; onDelete: (id: string) => void }) {
+  return (
+    <div className="h-full overflow-y-auto px-10 py-8">
+      <PanelHeading title="Notebook" sub="What Mentis remembers about this project across conversations. Delete anything wrong or stale." />
+      {notes.length === 0 ? (
+        <p className="text-sm text-stone-400">Nothing yet. Mentis saves preferences you state, key cited findings and dead ends as you work.</p>
+      ) : (
+        <ul className="max-w-3xl divide-y divide-stone-200 dark:divide-stone-800 border-y border-stone-200 dark:border-stone-800">
+          {notes.map((n) => (
+            <li key={n.id} className="py-3 group flex gap-3">
+              <div className="flex-1">
+                <p className="text-[0.92rem] text-stone-800 dark:text-stone-100 leading-snug">{n.title}</p>
+                <p className="text-sm text-stone-600 dark:text-stone-400 mt-1 whitespace-pre-wrap">{n.body}</p>
+                <p className="font-mono text-[0.7rem] text-stone-500 mt-1">
+                  {NOTE_KIND[n.kind] || n.kind}  ·  {new Date(n.updated_at * 1000).toLocaleDateString()}
+                </p>
+              </div>
+              <button onClick={() => onDelete(n.id)} title="Delete note"
+                className="self-start opacity-0 group-hover:opacity-100 text-stone-400 hover:text-red-600">
+                <Trash2 size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -262,7 +299,8 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [initialMessages, setInitialMessages] = useState<Message[]>([])
-  const [view, setView] = useState<'chat' | 'library' | 'sources' | 'files'>('chat')
+  const [view, setView] = useState<'chat' | 'library' | 'sources' | 'files' | 'notebook'>('chat')
+  const [notesByProject, setNotesByProject] = useState<Record<string, Note[]>>({})
   const [providers, setProviders] = useState<SourceProvider[]>([])
   const [dark, setDark] = useState<boolean>(() => localStorage.getItem('mentis-theme') === 'dark')
   const [compiling, setCompiling] = useState<string | null>(null)
@@ -405,6 +443,18 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
     setView('library')
   }
 
+  async function openNotebook(pid: string) {
+    const { notes } = await listNotes(pid)
+    setNotesByProject((m) => ({ ...m, [pid]: notes }))
+    setActiveProjectId(pid)
+    setView('notebook')
+  }
+
+  async function handleDeleteNote(pid: string, id: string) {
+    await deleteNote(pid, id)
+    setNotesByProject((m) => ({ ...m, [pid]: (m[pid] || []).filter((n) => n.id !== id) }))
+  }
+
   async function editBrief(pid: string) {
     const p = projects.find((x) => x.id === pid)
     const brief = window.prompt('Project brief (topic, scope, angle, target journal)', p?.brief || '')
@@ -517,6 +567,8 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
                         icon={<Paperclip size={13} />}>Files · {(filesByProject[p.id] || []).length}</ToolLink>
                       <ToolLink active={view === 'sources' && activeProjectId === p.id} onClick={() => openSources(p.id)}
                         icon={<SlidersHorizontal size={13} />}>Sources</ToolLink>
+                      <ToolLink active={view === 'notebook' && activeProjectId === p.id} onClick={() => openNotebook(p.id)}
+                        icon={<BookMarked size={13} />}>Notebook</ToolLink>
                       <ToolLink onClick={() => editBrief(p.id)} icon={<NotebookPen size={13} />}>Brief</ToolLink>
                     </div>
                     <div className="mb-1.5 flex items-center gap-1 pl-1.5">
@@ -559,6 +611,9 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
             providers={providers}
             onToggle={(key) => toggleSource(activeProjectId, key)}
           />
+        ) : view === 'notebook' && activeProjectId ? (
+          <NotebookPanel notes={notesByProject[activeProjectId] || []}
+            onDelete={(id) => handleDeleteNote(activeProjectId, id)} />
         ) : view === 'library' && activeProjectId ? (
           <LibraryPanel sources={libByProject[activeProjectId] || []} />
         ) : view === 'files' && activeProjectId ? (

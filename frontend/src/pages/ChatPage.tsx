@@ -72,6 +72,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   verify_doi: 'Verifying a DOI',
   draft_section: 'Drafting',
   update_plan: 'Updating the plan',
+  remember: 'Saving to the notebook',
   read_file: 'Reading your file',
   analyze: 'Analysing',
 }
@@ -84,6 +85,7 @@ const TOOL_LABELS: Record<string, string> = {
   verify_doi: 'Verified DOI',
   draft_section: 'Drafted section',
   update_plan: 'Updated plan',
+  remember: 'Saved to notebook',
   read_file: 'Read file',
   analyze: 'Ran analysis',
 }

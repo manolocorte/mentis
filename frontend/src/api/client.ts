@@ -2,6 +2,7 @@ import type {
   Conversation,
   HealthResponse,
   LibrarySource,
+  Note,
   Job,
   Project,
   ProjectFile,
@@ -140,6 +141,14 @@ export function getConversationMessages(
   conversationId: string,
 ): Promise<{ id: string; title: string; messages: StoredMessage[] }> {
   return jreq(`/conversations/${conversationId}`)
+}
+
+export function listNotes(projectId: string): Promise<{ notes: Note[] }> {
+  return jreq(`/projects/${projectId}/notes`)
+}
+
+export function deleteNote(projectId: string, noteId: string): Promise<{ ok: boolean }> {
+  return jreq(`/projects/${projectId}/notes/${noteId}`, { method: 'DELETE' })
 }
 
 export function getLibrary(projectId: string): Promise<{ sources: LibrarySource[] }> {
