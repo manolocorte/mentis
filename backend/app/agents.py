@@ -146,8 +146,7 @@ def analyze(task: str) -> str:
     sandbox. Use for any quantity that should be COMPUTED rather than estimated. Returns the results
     and the names of any files saved to the project workspace.
     """
-    ws = sandbox.current_workspace()
-    files = sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
+    files = _uploaded_files()
     file_note = (
         "Files already in your working directory (read them by these exact names): "
         + ", ".join(files)
@@ -175,11 +174,26 @@ def analyze(task: str) -> str:
     return f"analysis failed: {last_err}"
 
 
+def _uploaded_files() -> list[str]:
+    ws = sandbox.current_workspace()
+    return sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
+
+
 def build_supervisor() -> Agent:
-    """The Orchestrator: delegates to research(), analyze() and draft_section(), can read PDFs."""
+    """The Orchestrator: delegates to research(), analyze() and draft_section(), can read PDFs.
+    Build it AFTER set_workspace(): it is told which files the user uploaded, so it reads them
+    instead of asking for the filename (gpt-oss won't explore on its own; Nova did)."""
+    files = _uploaded_files()
+    system = prompts.SUPERVISOR_PROMPT
+    if files:
+        system += (
+            "\n\nFiles the user uploaded to this project: " + ", ".join(files)
+            + ". When the user refers to their file/notes/paper/data, call read_file(name) on the"
+            " matching one (or analyze() for spreadsheets/images) instead of asking."
+        )
     return Agent(
         model=models.supervisor_model(),
-        system_prompt=prompts.SUPERVISOR_PROMPT,
+        system_prompt=system,
         callback_handler=None,
         tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi],
         hooks=[_limiter("orchestrator")],

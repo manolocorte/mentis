@@ -398,7 +398,6 @@ def _prepare_turn(message: str, conversation_id: str | None):
 async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
     project, conv, prompt = _prepare_turn(req.message, req.conversation_id)
-    agent = build_supervisor()
     cid, pid = conv["id"], project["id"]
     title = conv.get("title")
     sources_keys = project.get("sources") or ["openalex"]
@@ -409,6 +408,7 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
         ) + "\n\n"
         set_active_sources(sources_keys)
         set_workspace(workspace_for(pid))
+        agent = build_supervisor()  # after set_workspace: it lists the project's uploaded files
         sink: dict = {}
         async for frame in run_agent_sse(agent, prompt, sink, artifact_base=f"/projects/{pid}/files"):
             yield frame
