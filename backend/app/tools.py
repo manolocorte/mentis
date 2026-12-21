@@ -16,6 +16,7 @@ import httpx
 from strands import tool
 
 from .config import get_settings
+from .hooks import HOOK_TYPES, describe, parse, policy, url_blocked
 from .sources import Source, current
 
 
@@ -69,9 +70,12 @@ def search_literature(query: str, limit: int = 8) -> str:
         year = str(w.get("publication_year") or "n.d.")
         title = w.get("title", "Untitled")
         snippet = _abstract_from_inverted(w.get("abstract_inverted_index"))
-        idx = coll.add(
-            Source(title=title, authors=authors, year=year, venue=venue, doi=doi, abstract=snippet)
-        )
+        publisher = (((w.get("primary_location") or {}).get("source") or {})
+                     .get("host_organization_name") or "")
+        idx = coll.add(Source(title=title, authors=authors, year=year, venue=venue, doi=doi,
+                              abstract=snippet, publisher=publisher))
+        if not idx:
+            continue
         lines.append(
             f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'}\n    {snippet}"
         )
@@ -118,6 +122,8 @@ def scopus_search(query: str, limit: int = 8) -> str:
         idx = coll.add(
             Source(title=title, authors=authors, year=year, venue=venue, doi=doi, abstract=abstract)
         )
+        if not idx:
+            continue
         lines.append(f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'}")
     return "\n".join(lines)
 
@@ -156,6 +162,8 @@ def search_arxiv(query: str, limit: int = 8) -> str:
         idx = coll.add(
             Source(title=title, authors=authors, year=year, venue="arXiv", doi=doi, abstract=summary)
         )
+        if not idx:
+            continue
         ref = f"DOI: {doi}" if doi else url
         lines.append(f"[{idx}] {title} — {authors} ({year}). arXiv. {ref}\n    {summary}")
     return "\n".join(lines)
@@ -177,7 +185,7 @@ SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
 
 def list_skills() -> list[tuple[str, str]]:
     """(name, description) from each skill's frontmatter — all the orchestrator sees up front."""
-    out = []
+    out = [(n, d) for n, (d, _) in policy()["skills"].items()]  # user-approved (DB)
     for f in sorted(SKILLS_DIR.glob("*.md")):
         head = f.read_text(encoding="utf-8").split("---")
         meta = dict(ln.split(":", 1) for ln in head[1].strip().splitlines() if ":" in ln) if len(head) > 2 else {}
@@ -188,6 +196,8 @@ def list_skills() -> list[tuple[str, str]]:
 @tool
 def use_skill(name: str) -> str:
     """Load a research procedure (skill) by name and follow it for the current task."""
+    if name in policy()["skills"]:
+        return policy()["skills"][name][1]
     f = SKILLS_DIR / f"{Path(name).name}.md"
     if not f.is_file():
         return "no such skill. Available: " + ", ".join(n for n, _ in list_skills())
@@ -198,13 +208,14 @@ _NOTE_KINDS = {"preference", "finding", "dead_end", "reference"}
 
 
 @tool
-def remember(kind: str, title: str, body: str) -> str:
+def remember(kind: str, title: str, body: str, scope: str = "project") -> str:
     """Save a note to this project's notebook so future conversations know it. kind:
     "preference" (how the user wants things: style, units, trusted journals, methods),
     "finding" (a key verified result WITH its citation/DOI), "dead_end" (searched and not found,
     paywalled, wrong approach — and why), "reference" (a key dataset, paper or tool to reuse).
     Use a short topic title; saving the same title again updates that note. Never save what is
-    already in the uploaded files or the conversation itself.
+    already in the uploaded files or the conversation itself. scope="global" for something true of
+    ALL the user's projects (e.g. "always SI units"); default "project".
     """
     from . import sandbox
     from .store import get_store
@@ -216,9 +227,53 @@ def remember(kind: str, title: str, body: str) -> str:
     title, body = title.strip()[:120], body.strip()[:1500]
     if not title or not body:
         return "need a title and a body"
-    get_store().add_note(pid, kind, title, body)
+    get_store().add_note("_global" if scope == "global" else pid, kind, title, body)
     current().remembered += 1
     return f"Saved to the project notebook: [{kind}] {title}"
+
+
+def propose_change(kind: str, title: str, body: str = "", hook_type: str = "", value: str = "",
+                   scope: str = "project") -> str:
+    from . import sandbox
+    from .store import get_store
+
+    pid = sandbox.current_workspace().name
+    if pid == "_scratch":
+        return "no project open: nothing proposed"
+    if kind not in ("rule", "hook", "skill"):
+        return 'kind must be "rule", "hook" or "skill"'
+    title, body = title.strip()[:120], body.strip()[:8000]
+    params: dict = {}
+    if kind == "hook":
+        try:
+            params = parse(hook_type, value)
+        except ValueError as e:
+            return f"not proposed: {e}"
+        body = describe(hook_type, params)
+    elif not body:
+        return "need a body"
+    if not title:
+        title = body[:60]
+    run = current()
+    item = get_store().add_policy("_global" if scope == "global" else pid, kind, title, body,
+                                  hook_type if kind == "hook" else "", params, status="proposed",
+                                  author="agent", tainted=run.read_external)
+    run.proposals.append(item)
+    run.remembered += 1  # counts as capturing the user's instruction (no duplicate safety-net note)
+    return f"Proposed {kind} '{title}': waiting for the user's approval. Tell them in one line."
+
+
+propose_change.__doc__ = (  # built from HOOK_TYPES so the menu the agent sees can't drift from the code
+    """Propose a lasting RULE, HOOK or SKILL. It does NOTHING until the user approves it in the
+    app; you cannot approve it. kind:
+      "hook"  — an enforced check (use when one fits; stronger than a rule). hook_type + value:
+                """ + "; ".join(f"{k} ({v[1]}; e.g. {v[2]!r})" for k, v in HOOK_TYPES.items()) + """
+      "rule"  — an instruction always given to you and the Writer; body = the rule, one sentence.
+      "skill" — a reusable procedure; title = short-kebab-name, body = "description: one line"
+                then the numbered procedure.
+    scope: "project" (default) or "global" (all the user's projects).
+    """)
+propose_change = tool(propose_change)
 
 
 _PLAN_STATUS = {"pending", "in_progress", "done"}
@@ -265,6 +320,7 @@ def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
                         "(likely paywalled). Use the abstract, or ask the user to upload the PDF.")
             r = _web_get(pm.group(1) or pm.group(2))
         text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(r.content)).pages)
+        current().read_external = True
     except Exception as e:  # noqa: BLE001
         return f"could not fetch/parse PDF: {e}"
     if not text.strip():
@@ -275,7 +331,11 @@ def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
         idx = current().add(Source(title=meta.get("title") or doi, authors=authors,
                                    year=str(meta.get("publication_year") or "n.d."),
                                    venue=((meta.get("primary_location") or {}).get("source") or {}).get("display_name") or "",
-                                   doi=doi, abstract=text[:1500], text=text))
+                                   doi=doi, abstract=text[:1500], text=text,
+                                   publisher=((meta.get("primary_location") or {}).get("source") or {})
+                                   .get("host_organization_name") or ""))
+        if not idx:
+            return "This paper is excluded by one of the user's rules (venue or year): don't use it."
         head = f"[{idx}] {meta.get('title') or doi} — https://doi.org/{doi}\n"
     return head + _window(text, offset, max_chars)
 
@@ -468,6 +528,8 @@ def _web_get(url: str) -> httpx.Response:
                                  "allowed). Use the abstract, an open-access copy, or ask the user to upload the PDF.")
             if not _public_url(url):
                 raise ValueError(f"refusing non-public URL: {url}")
+            if why := url_blocked(url):
+                raise ValueError(why)
             r = client.get(url, headers=_ua_for(url))
             if r.is_redirect:
                 url = str(r.next_request.url) if r.next_request else r.headers["location"]
@@ -509,12 +571,15 @@ def web_search(query: str, limit: int = 6) -> str:
     if not hits:
         return f"No web results for: {query}"
     coll, lines = current(), []
+    coll.read_external = True
     for h in hits:
         title = h["title"]
         url = "https://en.wikipedia.org/wiki/" + title.replace(" ", "_")
         snippet = re.sub(r"<[^>]+>", "", h.get("snippet", ""))
         idx = coll.add(Source(title=title, authors="Wikipedia contributors", year="n.d.",
                               venue="Wikipedia", doi="", abstract=snippet, url=url))
+        if not idx:
+            continue
         lines.append(f"[{idx}] {title} — {url}\n    {snippet}")
     return "\n".join(lines)
 
@@ -548,5 +613,8 @@ def fetch_url(url: str, max_chars: int = 12000) -> str:
     title = title or url
     idx = current().add(Source(title=title, authors="", year="n.d.", venue=urlsplit(url).hostname or "",
                                doi="", abstract=text[:1500], url=url, text=text))
+    current().read_external = True
+    if not idx:
+        return f"{url} is excluded by one of the user's rules: don't use it."
     cut = f"\n[truncated: {len(text)} chars total]" if len(text) > max_chars else ""
     return f"[{idx}] {title} — {url}\n{text[:max_chars]}{cut}"

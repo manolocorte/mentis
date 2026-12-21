@@ -25,6 +25,7 @@ class Source:
     supported: bool | None = None  # Validator: does the source back the claim it's cited for
     url: str = ""             # web sources (web_search/fetch_url): no DOI, cite by URL
     text: str = ""            # full retrieved page text: citations.check_figures reads it
+    publisher: str = ""       # for the exclude_venues hook (e.g. "MDPI")
 
 
 @dataclass
@@ -38,9 +39,18 @@ class SourceCollector:
     computed: list = field(default_factory=list)  # Analyst outputs this run: handed to the Writer
     plan: list = field(default_factory=list)  # visible task list (update_plan), streamed to the UI
     plan_rev: int = 0
+    dropped: int = 0         # sources removed by the user's hooks this run
+    read_external: bool = False  # fetched web content this run: proposals get flagged
+    proposals: list = field(default_factory=list)  # propose_change() results, streamed as cards
 
     def add(self, src: Source) -> int:
-        """Add a source (deduped by DOI or title); return its 1-based global index."""
+        """Add a source (deduped by DOI or title); return its 1-based global index, or 0 if the
+        user's hooks reject it (callers skip it: the agent never sees it, so it can't cite it)."""
+        from .hooks import source_rejection
+
+        if source_rejection(src):
+            self.dropped += 1
+            return 0
         key = (src.doi or src.title or "").lower().strip()
         with self._lock:
             if key and key in self._by_key:

@@ -14,12 +14,14 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Trash2,
   UploadCloud,
 } from 'lucide-react'
 import ChatPage from './pages/ChatPage'
+import RulesPanel from './components/RulesPanel'
 import type { Message } from './pages/ChatPage'
 import {
   compileProject,
@@ -118,7 +120,7 @@ function NotebookPanel({ notes, onDelete }: { notes: Note[]; onDelete: (id: stri
                 <p className="text-[0.92rem] text-stone-800 dark:text-stone-100 leading-snug">{n.title}</p>
                 <p className="text-sm text-stone-600 dark:text-stone-400 mt-1 whitespace-pre-wrap">{n.body}</p>
                 <p className="font-mono text-[0.7rem] text-stone-500 mt-1">
-                  {NOTE_KIND[n.kind] || n.kind}  ·  {new Date(n.updated_at * 1000).toLocaleDateString()}
+                  {NOTE_KIND[n.kind] || n.kind}  ·  {n.scope === 'global' ? 'all projects  ·  ' : ''}{new Date(n.updated_at * 1000).toLocaleDateString()}
                 </p>
               </div>
               <button onClick={() => onDelete(n.id)} title="Delete note"
@@ -299,7 +301,7 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [initialMessages, setInitialMessages] = useState<Message[]>([])
-  const [view, setView] = useState<'chat' | 'library' | 'sources' | 'files' | 'notebook'>('chat')
+  const [view, setView] = useState<'chat' | 'library' | 'sources' | 'files' | 'notebook' | 'rules'>('chat')
   const [notesByProject, setNotesByProject] = useState<Record<string, Note[]>>({})
   const [providers, setProviders] = useState<SourceProvider[]>([])
   const [dark, setDark] = useState<boolean>(() => localStorage.getItem('mentis-theme') === 'dark')
@@ -569,6 +571,9 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
                         icon={<SlidersHorizontal size={13} />}>Sources</ToolLink>
                       <ToolLink active={view === 'notebook' && activeProjectId === p.id} onClick={() => openNotebook(p.id)}
                         icon={<BookMarked size={13} />}>Notebook</ToolLink>
+                      <ToolLink active={view === 'rules' && activeProjectId === p.id}
+                        onClick={() => { setActiveProjectId(p.id); setView('rules') }}
+                        icon={<ShieldCheck size={13} />}>Rules &amp; hooks</ToolLink>
                       <ToolLink onClick={() => editBrief(p.id)} icon={<NotebookPen size={13} />}>Brief</ToolLink>
                     </div>
                     <div className="mb-1.5 flex items-center gap-1 pl-1.5">
@@ -611,6 +616,8 @@ export default function Workspace({ onLogout }: { onLogout?: () => void }) {
             providers={providers}
             onToggle={(key) => toggleSource(activeProjectId, key)}
           />
+        ) : view === 'rules' && activeProjectId ? (
+          <RulesPanel projectId={activeProjectId} />
         ) : view === 'notebook' && activeProjectId ? (
           <NotebookPanel notes={notesByProject[activeProjectId] || []}
             onDelete={(id) => handleDeleteNote(activeProjectId, id)} />

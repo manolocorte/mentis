@@ -25,6 +25,7 @@ from .agents import AVAILABLE_SOURCES, build_supervisor
 from .compiler import compile_whitepaper
 from .config import get_settings
 from .export import build_docx, build_pdf
+from .hooks import HOOK_TYPES, describe, parse, set_policy
 from .sandbox import set_workspace, workspace_for
 from .sources import current as current_run
 from .sources import set_active_sources
@@ -91,6 +92,19 @@ class ConversationUpdate(BaseModel):
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+
+class PolicyCreate(BaseModel):
+    kind: str  # rule | hook | skill
+    title: str = ""
+    body: str = ""
+    hook_type: str = ""
+    value: str = ""
+    scope: str = "project"  # or "global"
+
+
+class PolicyUpdate(BaseModel):
+    status: str  # active | off | rejected
 
 
 class JobRequest(BaseModel):
@@ -348,7 +362,7 @@ async def delete_file(pid: str, name: str, x_api_key: str | None = Header(defaul
 @app.get("/projects/{pid}/notes")
 async def list_notes(pid: str, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
-    return {"notes": store.list_notes(pid)}
+    return {"notes": store.list_notes(pid) + store.list_notes("_global")}
 
 
 @app.delete("/projects/{pid}/notes/{nid}")
@@ -356,6 +370,67 @@ async def delete_note(pid: str, nid: str, x_api_key: str | None = Header(default
     _check_auth(x_api_key)
     store.delete_note(pid, nid)
     return {"ok": True}
+
+
+# --- rules, hooks, skills: the agent proposes (tools.propose_change), only these endpoints approve ---
+@app.get("/hook-types")
+async def hook_types(x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    return {"types": [{"type": k, "label": v[1], "example": v[2]} for k, v in HOOK_TYPES.items()]}
+
+
+@app.get("/projects/{pid}/policies")
+async def list_policies(pid: str, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    return {"policies": store.list_policies(pid)}
+
+
+@app.post("/projects/{pid}/policies")
+async def add_policy(pid: str, req: PolicyCreate, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    if req.kind not in ("rule", "hook", "skill"):
+        raise HTTPException(400, "kind must be rule, hook or skill")
+    body, params = req.body.strip(), {}
+    if req.kind == "hook":
+        try:
+            params = parse(req.hook_type, req.value)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        body = describe(req.hook_type, params)
+    elif not body:
+        raise HTTPException(400, "body is required")
+    scope = "_global" if req.scope == "global" else pid
+    return store.add_policy(scope, req.kind, req.title.strip() or body[:60], body,
+                            req.hook_type if req.kind == "hook" else "", params, status="active", author="user")
+
+
+@app.patch("/policies/{policy_id}")
+async def update_policy(policy_id: str, req: PolicyUpdate, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    if req.status not in ("active", "off", "rejected"):
+        raise HTTPException(400, "status must be active, off or rejected")
+    store.set_policy_status(policy_id, req.status)
+    return {"ok": True}
+
+
+@app.delete("/policies/{policy_id}")
+async def delete_policy(policy_id: str, x_api_key: str | None = Header(default=None)):
+    _check_auth(x_api_key)
+    store.delete_policy(policy_id)
+    return {"ok": True}
+
+
+def _load_policy(pid: str) -> dict:
+    """Active rules/hooks/skills for a run (project + global)."""
+    active = [p for p in store.list_policies(pid) if p["status"] == "active"]
+    skills = {}
+    for p in active:
+        if p["kind"] == "skill":
+            first, _, rest = p["body"].partition("\n")
+            desc = first.split(":", 1)[1].strip() if first.lower().startswith("description:") else first
+            skills[p["title"]] = (desc[:200], rest.strip() or p["body"])
+    return {"rules": [p["body"] for p in active if p["kind"] == "rule"],
+            "hooks": [p for p in active if p["kind"] == "hook"], "skills": skills}
 
 
 @app.get("/projects/{pid}/conversations")
@@ -430,8 +505,13 @@ def _prepare_turn(message: str, conversation_id: str | None):
     store.add_message(conv["id"], "user", message)
     ws = workspace_for(project["id"])
     ws_files = sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
+    notes = store.list_notes(project["id"]) + store.list_notes("_global")
+    pol = _load_policy(project["id"])
+    rules = ("USER RULES (set by the user; follow them, they override defaults):\n"
+             + "\n".join(f"- {r}" for r in pol["rules"] + [h["body"] for h in pol["hooks"]])
+             ) if pol["rules"] or pol["hooks"] else ""
     prompt = _build_prompt(project, history, message, ws_files,
-                           _notebook_context(store.list_notes(project["id"]), message), summary)
+                           "\n\n".join(x for x in (rules, _notebook_context(notes, message)) if x), summary)
     return project, conv, prompt
 
 
@@ -549,7 +629,8 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
         ) + "\n\n"
         set_active_sources(sources_keys)
         set_workspace(workspace_for(pid))
-        agent = build_supervisor()  # after set_workspace: it lists the project's uploaded files
+        set_policy(await asyncio.to_thread(_load_policy, pid))
+        agent = build_supervisor()  # after set_workspace + set_policy: lists files and skills
         sink: dict = {}
         async for frame in run_agent_sse(agent, prompt, sink, artifact_base=f"/projects/{pid}/files"):
             yield frame
@@ -581,6 +662,7 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
     try:
         set_active_sources(sources_keys)
         set_workspace(workspace_for(pid))
+        set_policy(await asyncio.to_thread(_load_policy, pid))
         agent = build_supervisor()
         sink: dict = {}
         async for _ in run_agent_sse(agent, prompt, sink, artifact_base=f"/projects/{pid}/files"):

@@ -40,6 +40,11 @@ CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL, kind TEXT, title TEXT, body TEXT,
   created_at REAL, updated_at REAL
 );
+CREATE TABLE IF NOT EXISTS policies (
+  id TEXT PRIMARY KEY, scope TEXT NOT NULL, kind TEXT, title TEXT, body TEXT DEFAULT '',
+  hook_type TEXT DEFAULT '', params TEXT DEFAULT '{}', status TEXT, author TEXT,
+  tainted INTEGER DEFAULT 0, created_at REAL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY, username TEXT, created_at REAL, expires_at REAL
 );
@@ -259,13 +264,47 @@ class Store:
 
     def list_notes(self, project_id: str) -> list[dict]:
         with self._conn() as c:
-            rows = c.execute("SELECT id,kind,title,body,updated_at FROM notes WHERE project_id=? "
+            rows = c.execute("SELECT id,kind,title,body,updated_at,project_id FROM notes WHERE project_id=? "
                              "ORDER BY updated_at DESC", (project_id,)).fetchall()
-        return [dict(r) for r in rows]
+        return [{**dict(r), "scope": "global" if r["project_id"] == "_global" else "project"} for r in rows]
 
     def delete_note(self, project_id: str, note_id: str) -> None:
+        with self._conn() as c:  # a project view also shows (and may delete) global notes
+            c.execute("DELETE FROM notes WHERE project_id IN (?, '_global') AND id=?", (project_id, note_id))
+
+    # --- rules, hooks, skills (agent proposes, only the user approves) ---
+    def add_policy(self, scope: str, kind: str, title: str, body: str, hook_type: str = "",
+                   params: dict | None = None, status: str = "proposed", author: str = "user",
+                   tainted: bool = False) -> dict:
+        row = {"id": uuid.uuid4().hex, "scope": scope, "kind": kind, "title": title, "body": body,
+               "hook_type": hook_type, "params": json.dumps(params or {}), "status": status,
+               "author": author, "tainted": 1 if tainted else 0, "created_at": time.time()}
         with self._conn() as c:
-            c.execute("DELETE FROM notes WHERE project_id=? AND id=?", (project_id, note_id))
+            c.execute(f"INSERT INTO policies({','.join(row)}) VALUES({','.join('?' * len(row))})",
+                      tuple(row.values()))
+        return self._pol(row)
+
+    @staticmethod
+    def _pol(r) -> dict:
+        d = dict(r)
+        d["params"] = json.loads(d.get("params") or "{}")
+        d["tainted"] = bool(d.get("tainted"))
+        d["global"] = d["scope"] == "_global"
+        return d
+
+    def list_policies(self, project_id: str) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM policies WHERE scope IN (?, '_global') AND status != 'rejected' "
+                             "ORDER BY created_at DESC", (project_id,)).fetchall()
+        return [self._pol(r) for r in rows]
+
+    def set_policy_status(self, policy_id: str, status: str) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE policies SET status=? WHERE id=?", (status, policy_id))
+
+    def delete_policy(self, policy_id: str) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM policies WHERE id=?", (policy_id,))
 
     def get_library(self, project_id: str) -> list[dict]:
         with self._conn() as c:

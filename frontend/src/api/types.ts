@@ -91,6 +91,7 @@ export interface StreamCallbacks {
   onStatus?: (label: string) => void
   onCitations?: (items: Citation[]) => void
   onPlan?: (steps: PlanStep[]) => void
+  onProposal?: (p: Policy) => void
   onFinished?: (text: string) => void
   onError?: (message: string) => void
 }
@@ -106,4 +107,26 @@ export interface Note {
   title: string
   body: string
   updated_at: number
+  scope?: 'project' | 'global'
+}
+
+// Rules, hooks and skills. The agent can only propose; the user approves here.
+export interface Policy {
+  id: string
+  scope: string
+  global: boolean
+  kind: 'rule' | 'hook' | 'skill'
+  title: string
+  body: string
+  hook_type: string
+  status: 'proposed' | 'active' | 'off' | 'rejected'
+  author: 'user' | 'agent'
+  tainted: boolean
+  created_at: number
+}
+
+export interface HookType {
+  type: string
+  label: string
+  example: string
 }

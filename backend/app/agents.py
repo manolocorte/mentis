@@ -19,6 +19,7 @@ from strands.event_loop._retry import ModelRetryStrategy
 from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 
 from . import models, prompts, sandbox, sources, tools
+from . import hooks
 from .citations import figure_problems
 from .sources import current as run_state  # draft_section has a parameter named "sources"
 from .config import get_settings
@@ -195,6 +196,8 @@ def draft_section(request: str, sources: str) -> str:
     numbered list from research(). Returns the draft. Do not call before research().
     """
     message = f"REQUEST:\n{request}\n\nSOURCES:\n{sources}" + _full_texts() + _computed()
+    if rules := hooks.rules_text():
+        message = rules + "\n\n" + message
     last_err: Exception | None = None
     for make_model in _draft_models():  # Claude → Nova fallback (Claude skipped if unavailable)
         try:
@@ -208,16 +211,24 @@ def draft_section(request: str, sources: str) -> str:
             draft = str(writer(message))
             run_state().last_draft = draft
             problems = figure_problems(draft)
-            if problems:  # verification loop: one revision with the exact failures (stop-hook style)
-                logger.info("writer: %d figure(s) not in sources; asking for one revision", len(problems))
+            broken = hooks.draft_problems(draft, run_state().items)
+            if problems or broken:  # verification loop: one revision with the exact failures (stop-hook style)
+                logger.info("writer: %d figure(s) not in sources, %d rule(s) broken; asking for one revision",
+                            len(problems), len(broken))
                 fix = Agent(model=make_model(), system_prompt=prompts.WHITEPAPER_PROMPT,
                             callback_handler=None, hooks=[_limiter("writer-fix")], retry_strategy=_retry())
-                revised = str(fix(
-                    message + "\n\nYOUR DRAFT:\n" + draft + "\n\nCHECK FAILED — these figures are not in "
-                    "the cited source text (marked *(not in source)*):\n- " + "\n- ".join(problems)
-                    + "\n\nReturn the full corrected draft: for each, quote the exact figure from the "
-                    "source text, or remove the claim, or state it as your own calculation with the inputs "
-                    "shown. Change nothing else."))
+                why = ""
+                if problems:
+                    why += ("\n\nCHECK FAILED — these figures are not in the cited source text (marked "
+                            "*(not in source)*):\n- " + "\n- ".join(problems) + "\nFor each, quote the exact "
+                            "figure from the source text, or remove the claim, or state it as your own "
+                            "calculation with the inputs shown.")
+                if broken:
+                    why += ("\n\nCHECK FAILED — the draft breaks the user's rules:\n- " + "\n- ".join(broken)
+                            + "\nFix each one using only the SOURCES (if the sources can't satisfy a rule, "
+                            "say so plainly instead).")
+                revised = str(fix(message + "\n\nYOUR DRAFT:\n" + draft + why
+                                  + "\n\nReturn the full corrected draft. Change nothing else."))
                 if revised.strip():
                     draft = revised
                     run_state().last_draft = draft
@@ -292,7 +303,7 @@ def build_supervisor() -> Agent:
         system_prompt=system,
         callback_handler=None,
         tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi,
-               tools.update_plan, tools.remember, tools.use_skill],
+               tools.update_plan, tools.remember, tools.use_skill, tools.propose_change],
         hooks=[_limiter("orchestrator", ORCHESTRATOR_STEPS)],
         retry_strategy=_retry(),
     )

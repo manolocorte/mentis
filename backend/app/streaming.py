@@ -108,6 +108,16 @@ def _finalize(raw: str) -> str:
     return s.strip()
 
 
+def _rule_check(text: str) -> str:
+    """Last gate (the Writer already had one revision): flag, never silently pass, a broken rule."""
+    from .hooks import draft_problems
+
+    broken = draft_problems(text, current().items)
+    if current().dropped:
+        logger.info("hooks dropped %d source(s) this run", current().dropped)
+    return text + ("\n\n> **Rule check failed:** " + "; ".join(broken) if broken else "")
+
+
 async def run_agent_sse(
     agent: Agent,
     prompt: str,
@@ -119,6 +129,7 @@ async def run_agent_sse(
     reset_artifacts()
     seen_tools: set[str] = set()
     plan_rev = 0
+    shown_proposals = 0
     raw = ""
     emitted = 0
     timed_out = False
@@ -141,6 +152,9 @@ async def run_agent_sse(
                     if current().plan_rev != plan_rev:  # update_plan ran: push the checklist
                         plan_rev = current().plan_rev
                         yield _sse("plan", {"steps": current().plan})
+                    while shown_proposals < len(current().proposals):  # approval cards
+                        yield _sse("proposal", current().proposals[shown_proposals])
+                        shown_proposals += 1
                     tu = ev.get("current_tool_use")
                     if tu and tu.get("name"):
                         key = f"{tu.get('toolUseId', '')}:{tu['name']}"
@@ -161,6 +175,7 @@ async def run_agent_sse(
                           "one answer. Try it as a background job (clock button), or in smaller parts."
                           if timed_out else TOO_COMPLEX)
         else:
+            final_text = _rule_check(final_text)
             final_text, citations = await asyncio.to_thread(finalize_with_references, final_text)
             if artifact_base:
                 final_text += _artifact_markdown(artifact_base)

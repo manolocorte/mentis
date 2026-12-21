@@ -23,7 +23,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { API_BASE_URL, streamChat, downloadDocument, getJob, listJobs, submitJob, uploadFiles } from '../api/client'
-import type { Citation, PlanStep } from '../api/types'
+import type { Citation, PlanStep, Policy } from '../api/types'
+import { PolicyLine, ProposalActions } from '../components/RulesPanel'
 
 // Resolve relative workspace image/file URLs (e.g. "/projects/<id>/files/<n>")
 // against the API origin so figures the Analyst produced render in the transcript.
@@ -57,6 +58,7 @@ interface AssistantMessage {
   tools: ToolCall[]
   citations: Citation[]
   plan?: PlanStep[]
+  proposals?: Policy[]
   activity?: string
   status: 'streaming' | 'done' | 'error'
 }
@@ -76,6 +78,7 @@ const TOOL_ACTIVITY: Record<string, string> = {
   draft_section: 'Drafting',
   update_plan: 'Updating the plan',
   remember: 'Saving to the notebook',
+  propose_change: 'Proposing a rule',
   read_file: 'Reading your file',
   analyze: 'Analysing',
 }
@@ -89,6 +92,7 @@ const TOOL_LABELS: Record<string, string> = {
   draft_section: 'Drafted section',
   update_plan: 'Updated plan',
   remember: 'Saved to notebook',
+  propose_change: 'Proposed a rule',
   read_file: 'Read file',
   analyze: 'Ran analysis',
 }
@@ -196,6 +200,25 @@ function PlanList({ steps }: { steps: PlanStep[] }) {
   )
 }
 
+// Approval card for something Mentis proposed (rule/hook/skill). Inert until approved.
+// ponytail: live only; after reload, pending proposals are in the Rules & hooks panel.
+function ProposalCard({ p }: { p: Policy }) {
+  const [done, setDone] = useState<'' | 'active' | 'rejected'>('')
+  return (
+    <div className="mt-3 rounded border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/20 px-4 py-3 flex gap-3">
+      <div className="flex-1">
+        <p className="font-mono text-[0.7rem] uppercase text-amber-700 dark:text-amber-400 mb-1">Mentis proposes</p>
+        <PolicyLine p={p} />
+      </div>
+      {done ? (
+        <span className="self-start font-mono text-xs text-stone-500">{done === 'active' ? 'Approved' : 'Rejected'}</span>
+      ) : (
+        <ProposalActions p={p} onDone={setDone} />
+      )}
+    </div>
+  )
+}
+
 function AssistantBubble({ msg }: { msg: AssistantMessage }) {
   const [body, refs] = splitRefs(msg.content || '')
   return (
@@ -207,6 +230,7 @@ function AssistantBubble({ msg }: { msg: AssistantMessage }) {
           <ReactMarkdown remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]} rehypePlugins={[rehypeKatex]} components={MD_COMPONENTS}>{toDollarMath(body)}</ReactMarkdown>
         </div>
       )}
+      {msg.proposals?.map((p) => <ProposalCard key={p.id} p={p} />)}
       <ToolTimeline tools={msg.tools} />
       {msg.status === 'done' && <SourcesSummary citations={msg.citations} />}
       {refs && (
@@ -385,6 +409,7 @@ export default function ChatPage({
           onStatus: (label) => patchLast((m) => ({ ...m, activity: label })),
           onCitations: (items) => patchLast((m) => ({ ...m, citations: items })),
           onPlan: (steps) => patchLast((m) => ({ ...m, plan: steps })),
+          onProposal: (p) => patchLast((m) => ({ ...m, proposals: [...(m.proposals ?? []), p] })),
           onFinished: (txt) =>
             patchLast((m) => ({ ...m, content: txt || m.content, status: 'done', activity: undefined })),
           onError: (msg) =>

@@ -3,6 +3,8 @@ import type {
   HealthResponse,
   LibrarySource,
   Note,
+  Policy,
+  HookType,
   Job,
   Project,
   ProjectFile,
@@ -151,6 +153,29 @@ export function deleteNote(projectId: string, noteId: string): Promise<{ ok: boo
   return jreq(`/projects/${projectId}/notes/${noteId}`, { method: 'DELETE' })
 }
 
+export function listPolicies(projectId: string): Promise<{ policies: Policy[] }> {
+  return jreq(`/projects/${projectId}/policies`)
+}
+
+export function addPolicy(
+  projectId: string,
+  p: { kind: string; title?: string; body?: string; hook_type?: string; value?: string; scope?: string },
+): Promise<Policy> {
+  return jreq(`/projects/${projectId}/policies`, { method: 'POST', body: JSON.stringify(p) })
+}
+
+export function setPolicyStatus(id: string, status: 'active' | 'off' | 'rejected'): Promise<{ ok: boolean }> {
+  return jreq(`/policies/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+}
+
+export function deletePolicy(id: string): Promise<{ ok: boolean }> {
+  return jreq(`/policies/${id}`, { method: 'DELETE' })
+}
+
+export function getHookTypes(): Promise<{ types: HookType[] }> {
+  return jreq('/hook-types')
+}
+
 export function getLibrary(projectId: string): Promise<{ sources: LibrarySource[] }> {
   return jreq(`/projects/${projectId}/library`)
 }
@@ -261,6 +286,9 @@ function dispatchFrame(frame: string, cb: StreamCallbacks): void {
       break
     case 'plan':
       cb.onPlan?.(data.steps ?? [])
+      break
+    case 'proposal':
+      cb.onProposal?.(data)
       break
     case 'citations':
       cb.onCitations?.(data.items ?? [])
