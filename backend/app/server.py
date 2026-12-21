@@ -587,12 +587,13 @@ def _extract_instructions(pid: str, message: str) -> list[dict]:
         if not isinstance(it, dict):
             continue
         title = str(it.get("title") or "")[:120]
-        if it.get("type") == "hook":
+        if it.get("type") == "hook" or it.get("hook_type") in HOOK_TYPES:  # mistral-small puts the
+            # hook name in "type" ({"type": "block_domains", "hook_type": "block_domains", ...})
             try:
                 params = parse(str(it.get("hook_type")), str(it.get("value") or ""))
             except ValueError:
                 continue
-            body = describe(it["hook_type"], params)
+            body = describe(str(it["hook_type"]), params)
             out.append(store.add_policy(pid, "hook", title or body[:60], body, it["hook_type"], params,
                                         status="proposed", author="agent"))
         elif it.get("type") in ("rule", "preference") and it.get("body"):

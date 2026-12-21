@@ -61,7 +61,7 @@ def test_instruction_extractor():
     server.store = st
     calls = []
     reply = ('[{"type": "hook", "hook_type": "block_domains", "value": "wikipedia.org", "title": "No Wikipedia"},'
-             ' {"type": "hook", "hook_type": "min_sources", "value": "3", "title": "At least 3 sources"},'
+             ' {"type": "min_sources", "hook_type": "min_sources", "value": "3", "title": "At least 3 sources"},'
              ' {"type": "hook", "hook_type": "year_range", "value": "someday"},'
              ' {"type": "preference", "title": "Units", "body": "SI, temperatures also in K"}]')
     models.converse_text = lambda *a, **k: calls.append(a) or reply
