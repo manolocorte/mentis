@@ -177,13 +177,24 @@ def _full_texts() -> str:
             + "\n\n".join(parts))
 
 
+def _computed() -> str:
+    """Everything the Analyst computed this run, so calculated results reach the Writer even if
+    the orchestrator doesn't paste them (it once didn't, and the Writer refused for lack of data)."""
+    done = run_state().computed
+    if not done:
+        return ""
+    return ("\n\nCOMPUTED BY THE ANALYST THIS RUN (sandboxed Python; report these values as computed "
+            "results, state the inputs and property sources, no [n] needed):\n"
+            + "\n\n".join(c[:6000] for c in done[-4:]))
+
+
 @tool
 def draft_section(request: str, sources: str) -> str:
     """Write grounded prose (adaptive register: brief answer, a section, or a full paper as
     the request warrants), in English following Spain/Elsevier conventions. `sources` is the
     numbered list from research(). Returns the draft. Do not call before research().
     """
-    message = f"REQUEST:\n{request}\n\nSOURCES:\n{sources}" + _full_texts()
+    message = f"REQUEST:\n{request}\n\nSOURCES:\n{sources}" + _full_texts() + _computed()
     last_err: Exception | None = None
     for make_model in _draft_models():  # Claude → Nova fallback (Claude skipped if unavailable)
         try:
@@ -245,7 +256,9 @@ def analyze(task: str) -> str:
                 hooks=[_limiter("analyst", get_settings().max_analyst_steps)],
                 retry_strategy=_retry(),
             )
-            return str(analyst(full_task))
+            result = str(analyst(full_task))
+            run_state().computed.append(f"TASK: {task[:300]}\nRESULT:\n{result}")
+            return result
         except Exception as e:  # noqa: BLE001
             last_err = e
             _note_model_failure(e)

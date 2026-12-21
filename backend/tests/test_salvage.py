@@ -204,3 +204,29 @@ def test_failure_reasons():
 if __name__ == "__main__":
     test_failure_reasons()
     print("ok")
+
+
+def test_writer_gets_computed_results():
+    from app import agents
+
+    got = {}
+
+    class _Spy:
+        def __init__(self, **_):
+            pass
+
+        def __call__(self, msg):
+            got["msg"] = msg
+            return "COP is 0.76 (computed)."
+
+    agents.Agent, agents._draft_models = _Spy, lambda: [lambda: None]
+    sources.reset_run()
+    sources.current().computed.append("TASK: COP\nRESULT:\nCOP = 0.76, Q_gen = 13.2 kW")
+    fn = getattr(agents.draft_section, "_tool_func", agents.draft_section)
+    fn("report the COP", "(none)")
+    assert "COMPUTED BY THE ANALYST" in got["msg"] and "COP = 0.76" in got["msg"]
+
+
+if __name__ == "__main__":
+    test_writer_gets_computed_results()
+    print("ok")

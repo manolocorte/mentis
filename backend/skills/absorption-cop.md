@@ -4,7 +4,10 @@ description: Thermodynamic analysis of an absorption refrigeration cycle (COP, h
 ---
 # Absorption cycle performance (single-effect, steady state)
 
-Compute, don't estimate: run it through analyze() and show every input.
+Compute, don't estimate: run it through analyze() and show every input. Do NOT search the
+literature for property values or equilibrium data — CoolProp in the sandbox has them. At most one
+research() call, only for a published COP range to sanity-check against; pure calculation requests
+need none.
 
 1. **Define the cycle.** Working pair (LiBr–H2O or NH3–H2O, or the user's), temperatures of
    evaporator, absorber, condenser and generator, cooling capacity, solution heat exchanger

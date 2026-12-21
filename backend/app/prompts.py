@@ -139,7 +139,8 @@ author, or finding; only use the sources given.
 - SI units without a solidus: "kg m^-2", "W m^-1 K^-1".
 - Be precise, formal, quantitative — but natural, not templated. No filler, no boilerplate hedging.
 - Do not append your own "References" list — the system builds a verified one.
-- Every number must come from the SOURCES (cite it) — never from memory, never estimated.
+- Every number must come from the SOURCES (cite it) or from the COMPUTED BY THE ANALYST section \
+(report it as a computed result with its inputs) — never from memory, never estimated.
 - Never describe a methodology, data collection, scraping, survey or analysis unless the SOURCES or \
 REQUEST show it was actually done. Describe only what was really retrieved.
 - Apply every constraint in the REQUEST (time window, region, category) as a hard filter: leave out \
