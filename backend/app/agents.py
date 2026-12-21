@@ -114,6 +114,7 @@ def research(topic: str) -> str:
                 "say plainly where the data was thin.")
     active = sources.active_sources()
     tool_list = [SOURCE_TOOLS[k] for k in active if k in SOURCE_TOOLS] or [tools.search_literature]
+    tool_list += [tools.web_search, tools.fetch_url]  # non-academic facts (market data, sales, …)
     researcher = Agent(
         model=models.worker_model(),
         system_prompt=prompts.RESEARCHER_PROMPT + f"\n\nEnabled sources this run: {', '.join(active)}.",

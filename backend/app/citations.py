@@ -109,11 +109,13 @@ def finalize_with_references(text: str) -> tuple[str, list[dict]]:
             s = coll.items[n - 1]
             supp = verdicts.get(n)
             s.supported = supp
-            doi_txt = f" https://doi.org/{s.doi}" if s.doi else ""
+            doi_txt = f" https://doi.org/{s.doi}" if s.doi else (f" {s.url}" if s.url else "")
             if supp is False:
                 flag = "  *[⚠ source may not support this claim]*"
             elif supp is None:
                 flag = "  *[not auto-verified — no abstract available]*"
+            elif s.url and not s.doi:
+                flag = "  *[web source]*"
             elif not s.verified:
                 flag = "  *[DOI unverified]*" if s.doi else "  *[no DOI]*"
             else:
@@ -122,7 +124,7 @@ def finalize_with_references(text: str) -> tuple[str, list[dict]]:
             records.append(
                 {
                     "n": n, "title": s.title, "authors": s.authors, "year": s.year,
-                    "doi": s.doi, "verified": s.verified, "supported": supp,
+                    "doi": s.doi, "url": s.url, "verified": s.verified, "supported": supp,
                 }
             )
         else:

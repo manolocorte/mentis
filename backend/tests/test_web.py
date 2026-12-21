@@ -1,0 +1,34 @@
+"""Offline checks for the web tools: SSRF guard, HTML→text, web refs. No model calls.
+
+Run from backend/:  python -m tests.test_web
+"""
+from app import citations, sources, tools
+
+
+def test_web():
+    # SSRF guard: the EC2 metadata endpoint, localhost, private ranges and odd schemes are refused.
+    for bad in ["http://169.254.169.254/latest/meta-data/", "http://localhost:8080/", "http://127.0.0.1/",
+                "http://10.0.0.5/", "http://192.168.1.1/", "file:///etc/passwd", "ftp://example.com/"]:
+        assert not tools._public_url(bad), bad
+    fetch = getattr(tools.fetch_url, "_tool_func", tools.fetch_url)
+    assert "refusing non-public URL" in fetch("http://169.254.169.254/latest/meta-data/")
+    pdf = getattr(tools.fetch_pdf_text, "_tool_func", tools.fetch_pdf_text)
+    assert "refusing non-public URL" in pdf("http://169.254.169.254/latest/meta-data/")
+
+    title, text = tools._html_to_text(
+        "<html><head><title>Best sellers</title><script>x=1</script></head><body>"
+        "<table><tr><td>Terraria</td><td>58 million</td></tr></table></body></html>")
+    assert title == "Best sellers" and "Terraria | 58 million" in text and "x=1" not in text
+
+    # A cited web source shows its URL and a [web source] flag, not "[no DOI]".
+    coll = sources.reset_run()
+    coll.add(sources.Source(title="List of best-selling games", authors="", year="n.d.", venue="Wikipedia",
+                            doi="", abstract="", url="https://en.wikipedia.org/wiki/X"))
+    citations._check_support = lambda body, pairs: {1: True}  # skip the Validator model call
+    out, recs = citations.finalize_with_references("Terraria sold 58 million copies [1].")
+    assert "https://en.wikipedia.org/wiki/X" in out and "[web source]" in out and recs[0]["url"]
+
+
+if __name__ == "__main__":
+    test_web()
+    print("ok")

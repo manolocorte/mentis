@@ -23,6 +23,7 @@ class Source:
     abstract: str = ""        # used by the Validator to check claim support
     verified: bool = False    # DOI resolves
     supported: bool | None = None  # Validator: does the source back the claim it's cited for
+    url: str = ""             # web sources (web_search/fetch_url): no DOI, cite by URL
 
 
 @dataclass
