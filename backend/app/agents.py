@@ -160,13 +160,28 @@ def _found_digest(items: list, start: int) -> str:
     return "\n".join(out)
 
 
+FULL_TEXT_BUDGET = 100_000  # chars (~25k tokens) of read papers/pages handed to the Writer
+
+
+def _full_texts() -> str:
+    """Full text of every paper/page read this run, so the Writer isn't limited to what the
+    orchestrator chose to paste (it once passed only an abstract of a 98k-char paper)."""
+    read = [(n, s) for n, s in enumerate(run_state().items, 1) if s.text]
+    if not read:
+        return ""
+    per = FULL_TEXT_BUDGET // len(read)  # ponytail: even split; rank by relevance if it gets crowded
+    parts = [f"--- [{n}] {s.title} ---\n{s.text[:per]}" for n, s in read]
+    return ("\n\nFULL TEXT OF SOURCES READ (cite by the [n] shown; prefer exact figures from here):\n"
+            + "\n\n".join(parts))
+
+
 @tool
 def draft_section(request: str, sources: str) -> str:
     """Write grounded prose (adaptive register: brief answer, a section, or a full paper as
     the request warrants), in English following Spain/Elsevier conventions. `sources` is the
     numbered list from research(). Returns the draft. Do not call before research().
     """
-    message = f"REQUEST:\n{request}\n\nSOURCES:\n{sources}"
+    message = f"REQUEST:\n{request}\n\nSOURCES:\n{sources}" + _full_texts()
     last_err: Exception | None = None
     for make_model in _draft_models():  # Claude → Nova fallback (Claude skipped if unavailable)
         try:

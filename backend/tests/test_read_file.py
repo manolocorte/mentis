@@ -14,7 +14,7 @@ def test_read_file(tmp_path):
     assert "draft intro" in read("draft.docx")
     assert "use analyze()" in read("blob.bin")
     assert "no such file" in read("../../etc/passwd")
-    assert "[truncated" in read("notes.md", max_chars=5)
+    assert "call again with offset=5" in read("notes.md", max_chars=5)
     # The orchestrator is told which files exist, so it reads them instead of asking.
     from app.agents import build_supervisor
     assert "notes.md" in build_supervisor().system_prompt

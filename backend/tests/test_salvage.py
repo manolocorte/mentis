@@ -90,3 +90,41 @@ def test_research_keeps_sources_at_cap():
 if __name__ == "__main__":
     test_research_keeps_sources_at_cap()
     print("ok")
+
+
+def test_writer_gets_full_text():
+    """Papers/pages read this run reach the Writer even if the orchestrator pastes only a stub."""
+    from app import agents
+    from app.sources import Source
+
+    got = {}
+
+    class _Spy:
+        def __init__(self, **_):
+            pass
+
+        def __call__(self, msg):
+            got["msg"] = msg
+            return "ok [1]"
+
+    agents.Agent, agents._draft_models = _Spy, lambda: [lambda: None]
+    sources.reset_run()
+    sources.current().add(Source(title="LNMO review", authors="", year="2017", venue="", doi="10.1/x",
+                                 text="Intro. ... capacity retention of 96.5% after 500 cycles ..."))
+    fn = getattr(agents.draft_section, "_tool_func", agents.draft_section)
+    fn("summarize", "[1] LNMO review (abstract only)")
+    assert "96.5% after 500 cycles" in got["msg"] and "--- [1] LNMO review ---" in got["msg"]
+
+
+def test_window():
+    from app.tools import _window
+
+    t = "abcdefghij"
+    assert _window(t, 0, 4).startswith("abcd") and "offset=4" in _window(t, 0, 4)
+    assert _window(t, 8, 4) == "ij"
+
+
+if __name__ == "__main__":
+    test_writer_gets_full_text()
+    test_window()
+    print("ok")

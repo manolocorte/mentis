@@ -160,10 +160,22 @@ def search_arxiv(query: str, limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+def _window(text: str, offset: int, max_chars: int) -> str:
+    """text[offset:offset+max_chars] plus a footer saying how to read on, so long documents
+    can be read in chunks instead of only their first page or two."""
+    offset = max(0, offset)
+    part = text[offset: offset + max_chars]
+    end = offset + len(part)
+    if end < len(text):
+        part += f"\n\n[chars {offset}-{end} of {len(text)}: call again with offset={end} to read on]"
+    return part
+
+
 @tool
-def fetch_pdf_text(url: str, max_chars: int = 8000) -> str:
-    """Download an open-access PDF by URL and extract its text (truncated). Use to read a
-    specific paper when the abstract is not enough.
+def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
+    """Read a paper's full text from a PDF link, an article page or a DOI link (finds the
+    open-access PDF). Returns max_chars characters starting at `offset`; the footer gives the
+    offset to read further. The full text is also passed to the Writer automatically.
     """
     from pypdf import PdfReader
 
@@ -194,7 +206,7 @@ def fetch_pdf_text(url: str, max_chars: int = 8000) -> str:
                                    venue=((meta.get("primary_location") or {}).get("source") or {}).get("display_name") or "",
                                    doi=doi, abstract=text[:1500], text=text))
         head = f"[{idx}] {meta.get('title') or doi} — https://doi.org/{doi}\n"
-    return head + text[:max_chars]
+    return head + _window(text, offset, max_chars)
 
 
 def _extract_text(path) -> str:
@@ -218,10 +230,11 @@ def _extract_text(path) -> str:
 
 
 @tool
-def read_file(name: str, max_chars: int = 12000) -> str:
+def read_file(name: str, max_chars: int = 12000, offset: int = 0) -> str:
     """Read the text of a file the user uploaded to this project (PDF, Word .docx, Markdown,
     plain text, CSV, JSON, LaTeX, BibTeX, source code, …) by its exact filename. For
-    spreadsheets, images or numeric processing use analyze() instead.
+    spreadsheets, images or numeric processing use analyze() instead. Long files: pass the
+    `offset` from the footer to read the next chunk.
     """
     from pathlib import Path
 
@@ -238,8 +251,7 @@ def read_file(name: str, max_chars: int = 12000) -> str:
         return f"could not read '{path.name}': {e}"
     if not text.strip():
         return f"'{path.name}' has no extractable text (binary/spreadsheet/image?) — use analyze()."
-    more = f"\n\n[truncated: {len(text)} chars total]" if len(text) > max_chars else ""
-    return text[:max_chars] + more
+    return _window(text, offset, max_chars)
 
 
 def _run_python_impl(code: str) -> str:
