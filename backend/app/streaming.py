@@ -92,6 +92,7 @@ async def run_agent_sse(
     reset_run()
     reset_artifacts()
     seen_tools: set[str] = set()
+    plan_rev = 0
     raw = ""
     emitted = 0
     timed_out = False
@@ -111,6 +112,9 @@ async def run_agent_sse(
                         if len(clean) > emitted:
                             yield _sse("token", {"text": clean[emitted:]})
                             emitted = len(clean)
+                    if current().plan_rev != plan_rev:  # update_plan ran: push the checklist
+                        plan_rev = current().plan_rev
+                        yield _sse("plan", {"steps": current().plan})
                     tu = ev.get("current_tool_use")
                     if tu and tu.get("name"):
                         key = f"{tu.get('toolUseId', '')}:{tu['name']}"

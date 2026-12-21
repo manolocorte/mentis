@@ -171,6 +171,27 @@ def _window(text: str, offset: int, max_chars: int) -> str:
     return part
 
 
+_PLAN_STATUS = {"pending", "in_progress", "done"}
+
+
+@tool
+def update_plan(steps: list[dict]) -> str:
+    """Show the user your plan as a live checklist. Pass the WHOLE list each time:
+    [{"step": "Search Scopus for LiBr-H2O COP data", "status": "pending"|"in_progress"|"done"}].
+    Call it alongside your other tool calls (same response) as you start and finish steps.
+    """
+    clean = []
+    for s in steps[:12]:  # ponytail: 12-step cap keeps the checklist readable
+        text = str(s.get("step", "")).strip()[:160] if isinstance(s, dict) else str(s)[:160]
+        status = s.get("status", "pending") if isinstance(s, dict) else "pending"
+        if text:
+            clean.append({"step": text, "status": status if status in _PLAN_STATUS else "pending"})
+    run = current()
+    run.plan, run.plan_rev = clean, run.plan_rev + 1
+    done = sum(s["status"] == "done" for s in clean)
+    return f"Plan shown to the user ({done}/{len(clean)} done)."
+
+
 @tool
 def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
     """Read a paper's full text from a PDF link, an article page or a DOI link (finds the

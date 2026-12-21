@@ -34,6 +34,8 @@ class SourceCollector:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     research_calls: int = 0  # research() calls this run; capped in agents.research
     last_draft: str = ""    # Writer's latest output: salvaged if the run fails after drafting
+    plan: list = field(default_factory=list)  # visible task list (update_plan), streamed to the UI
+    plan_rev: int = 0
 
     def add(self, src: Source) -> int:
         """Add a source (deduped by DOI or title); return its 1-based global index."""

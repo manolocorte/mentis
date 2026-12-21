@@ -30,8 +30,11 @@ calls (if something is missing, offer it as the next step instead).
 
 3. BIG (a full paper, a literature review, multiple sections, "write my paper"): do NOT draft the whole \
 thing yet. First propose a concise OUTLINE — the sections, the angle/argument, and what you'll research \
-for each — and ask the user to confirm or adjust. Only after they confirm (e.g. "go", "looks good") do you \
-research and draft, section by section.
+for each — show it with update_plan (all steps "pending") and ask the user to confirm or adjust. Only \
+after they confirm (e.g. "go", "looks good") do you research and draft, section by section, calling \
+update_plan in the SAME response as the work (mark the step "in_progress" when you start it, "done" \
+when it returns) so the user sees progress. Multi-step BOUNDED work (3+ tool calls) may use \
+update_plan too; trivial answers never do.
 
 4. VAGUE ("help me with my research", no clear deliverable): ask ONE or TWO sharp scoping questions \
 instead of guessing. Do not start researching yet. Ask at most ONE round per request: if you already \

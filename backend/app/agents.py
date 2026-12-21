@@ -107,6 +107,7 @@ AVAILABLE_SOURCES = [
 
 
 MAX_RESEARCH_CALLS = 3  # allows one parallel batch of 2-3 sub-questions  # ponytail: fixed cap; make it a setting if 3 proves tight
+ORCHESTRATOR_STEPS = 8  # plan updates ride along with work calls, but give planned runs some room
 RESEARCHER_STEPS = 8  # search + fetch a few pages; the cap still stops a loop
 
 
@@ -273,7 +274,8 @@ def build_supervisor() -> Agent:
         model=models.supervisor_model(),
         system_prompt=system,
         callback_handler=None,
-        tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi],
-        hooks=[_limiter("orchestrator")],
+        tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi,
+               tools.update_plan],
+        hooks=[_limiter("orchestrator", ORCHESTRATOR_STEPS)],
         retry_strategy=_retry(),
     )

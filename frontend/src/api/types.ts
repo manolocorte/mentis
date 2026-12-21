@@ -90,6 +90,12 @@ export interface StreamCallbacks {
   onToolCall?: (call: ToolCallEvent) => void
   onStatus?: (label: string) => void
   onCitations?: (items: Citation[]) => void
+  onPlan?: (steps: PlanStep[]) => void
   onFinished?: (text: string) => void
   onError?: (message: string) => void
+}
+
+export interface PlanStep {
+  step: string
+  status: 'pending' | 'in_progress' | 'done'
 }

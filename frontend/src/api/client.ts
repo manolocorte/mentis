@@ -250,6 +250,9 @@ function dispatchFrame(frame: string, cb: StreamCallbacks): void {
     case 'status':
       cb.onStatus?.(data.label ?? '')
       break
+    case 'plan':
+      cb.onPlan?.(data.steps ?? [])
+      break
     case 'citations':
       cb.onCitations?.(data.items ?? [])
       break

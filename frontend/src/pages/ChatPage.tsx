@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { API_BASE_URL, streamChat, downloadDocument, getJob, listJobs, submitJob, uploadFiles } from '../api/client'
-import type { Citation } from '../api/types'
+import type { Citation, PlanStep } from '../api/types'
 
 // Resolve relative workspace image/file URLs (e.g. "/projects/<id>/files/<n>")
 // against the API origin so figures the Analyst produced render in the transcript.
@@ -53,6 +53,7 @@ interface AssistantMessage {
   content: string
   tools: ToolCall[]
   citations: Citation[]
+  plan?: PlanStep[]
   activity?: string
   status: 'streaming' | 'done' | 'error'
 }
@@ -70,6 +71,9 @@ const TOOL_ACTIVITY: Record<string, string> = {
   fetch_pdf_text: 'Reading a paper',
   verify_doi: 'Verifying a DOI',
   draft_section: 'Drafting',
+  update_plan: 'Updating the plan',
+  read_file: 'Reading your file',
+  analyze: 'Analysing',
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -79,6 +83,9 @@ const TOOL_LABELS: Record<string, string> = {
   fetch_pdf_text: 'Read PDF',
   verify_doi: 'Verified DOI',
   draft_section: 'Drafted section',
+  update_plan: 'Updated plan',
+  read_file: 'Read file',
+  analyze: 'Ran analysis',
 }
 
 const TOOL_ICON: Record<string, LucideIcon> = {
@@ -159,10 +166,28 @@ function splitRefs(text: string): [string, string] {
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i).replace(/^\s*#{1,3}\s*References\s*/, '')]
 }
 
+// Live task list (the orchestrator's update_plan), like Claude Code's todo list.
+// ponytail: shown live only; after reload the outline text in the answer carries the plan.
+function PlanList({ steps }: { steps: PlanStep[] }) {
+  if (!steps.length) return null
+  const mark = { done: '✓', in_progress: '▸', pending: '○' } as const
+  return (
+    <ol className="mb-3 space-y-1 font-mono text-[0.75rem]">
+      {steps.map((s, i) => (
+        <li key={i} className={s.status === 'done' ? 'text-stone-400 line-through'
+          : s.status === 'in_progress' ? 'text-mentis-700 dark:text-mentis-300' : 'text-stone-600 dark:text-stone-400'}>
+          <span className="inline-block w-4">{mark[s.status]}</span>{s.step}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function AssistantBubble({ msg }: { msg: AssistantMessage }) {
   const [body, refs] = splitRefs(msg.content || '')
   return (
     <div className="max-w-2xl w-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-5 py-4">
+      {msg.plan && <PlanList steps={msg.plan} />}
       {msg.status === 'streaming' && <ActivityLine label={msg.activity || 'Working'} />}
       {msg.content && (
         <div className="assistant-prose">
@@ -346,6 +371,7 @@ export default function ChatPage({
             patchLast((m) => ({ ...m, tools: [...m.tools, c], activity: TOOL_ACTIVITY[c.name] ?? 'Working' })),
           onStatus: (label) => patchLast((m) => ({ ...m, activity: label })),
           onCitations: (items) => patchLast((m) => ({ ...m, citations: items })),
+          onPlan: (steps) => patchLast((m) => ({ ...m, plan: steps })),
           onFinished: (txt) =>
             patchLast((m) => ({ ...m, content: txt || m.content, status: 'done', activity: undefined })),
           onError: (msg) =>

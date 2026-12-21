@@ -163,3 +163,30 @@ def test_writer_revises_unsupported_figures():
 if __name__ == "__main__":
     test_writer_revises_unsupported_figures()
     print("ok")
+
+
+def test_plan_streams():
+    """update_plan's checklist reaches the UI as a 'plan' SSE event."""
+    from app import tools
+
+    up = getattr(tools.update_plan, "_tool_func", tools.update_plan)
+
+    class _Planner:
+        async def stream_async(self, _prompt):
+            yield {"data": "Working"}
+            up([{"step": "Search", "status": "done"}, {"step": "Draft", "status": "bogus"}, "Review"])
+            yield {"data": " on it."}
+
+    async def go():
+        return [f async for f in streaming.run_agent_sse(_Planner(), "q", {})]
+
+    streaming.finalize_with_references = lambda t: (t, [])
+    frames = asyncio.run(go())
+    plan = [f for f in frames if f.startswith("event: plan")]
+    assert len(plan) == 1 and '"status": "done"' in plan[0] and '"step": "Review", "status": "pending"' in plan[0], plan
+    assert '"step": "Draft", "status": "pending"' in plan[0]  # unknown status normalised
+
+
+if __name__ == "__main__":
+    test_plan_streams()
+    print("ok")
