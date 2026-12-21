@@ -38,7 +38,12 @@ def test_sources_filtered():
     assert run.add(Source("C", "", "n.d.", "", "", url="https://www.researchgate.net/p/1")) == 0
     assert run.add(Source("D", "", "2020", "Int J Refrig", "10.1016/y")) == 1
     assert run.dropped == 3
-    assert "blocked by one of your rules" in _fn(tools.fetch_url)("https://www.researchgate.net/x")
+    assert "excluded by one of the user's rules" in _fn(tools.fetch_url)("https://www.researchgate.net/x")
+    # exclude_venues also stops fetches: a DOI link that redirects to the publisher's host
+    assert hooks.url_blocked("https://www.mdpi.com/1996-1073/15/23/9105")
+    hooks.set_policy({"hooks": [_hook("exclude_venues", "10.3390")]})
+    assert hooks.url_blocked("https://doi.org/10.3390/en15239105")
+    assert not hooks.url_blocked("https://doi.org/10.1016/j.ijrefrig.2020.01.001")
     hooks.set_policy({})
 
 

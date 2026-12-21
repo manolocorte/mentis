@@ -27,7 +27,6 @@ from .config import get_settings
 from .export import build_docx, build_pdf
 from .hooks import HOOK_TYPES, describe, parse, set_policy
 from .sandbox import set_workspace, workspace_for
-from .sources import current as current_run
 from .sources import set_active_sources
 from .store import get_store
 from .streaming import run_agent_sse
@@ -503,6 +502,7 @@ def _prepare_turn(message: str, conversation_id: str | None):
             store.rename_conversation(conv["id"], derived)
             conv["title"] = derived
     store.add_message(conv["id"], "user", message)
+    proposed = _extract_instructions(project["id"], message)
     ws = workspace_for(project["id"])
     ws_files = sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
     notes = store.list_notes(project["id"]) + store.list_notes("_global")
@@ -510,9 +510,13 @@ def _prepare_turn(message: str, conversation_id: str | None):
     rules = ("USER RULES (set by the user; follow them, they override defaults):\n"
              + "\n".join(f"- {r}" for r in pol["rules"] + [h["body"] for h in pol["hooks"]])
              ) if pol["rules"] or pol["hooks"] else ""
+    if proposed:
+        rules += ("\n\nPROPOSED FROM THIS MESSAGE (awaiting the user's approval in the app; apply them to "
+                  "this answer, and end with one line saying they apply to future answers once approved):\n"
+                  + "\n".join(f"- {p['body']}" for p in proposed))
     prompt = _build_prompt(project, history, message, ws_files,
                            "\n\n".join(x for x in (rules, _notebook_context(notes, message)) if x), summary)
-    return project, conv, prompt
+    return project, conv, prompt, proposed
 
 
 COMPACT_EVERY = 6  # summarise once this many messages have fallen out of the history window
@@ -548,29 +552,57 @@ def _compact(cid: str) -> str:
 
 
 _PREF_CUE = re.compile(r"\b(from now on|always|never|i prefer|i'd rather|please use|don't use|do not use|"
-                       r"stop using|in (?:the )?future)\b", re.I)
+                       r"stop using|in (?:the )?future|every answer|must|only (?:use|cite|papers|sources|"
+                       r"include))\b", re.I)
 
 
-def _extract_preferences(pid: str, message: str) -> None:
-    """Safety net for the notebook (Claude Code's background memory extractor, made cheap): if the
-    user stated a lasting preference and the agent didn't remember() anything, one small-model call
-    pulls it out. Only runs on cue words, so most turns cost nothing."""
+def _extract_instructions(pid: str, message: str) -> list[dict]:
+    """Lasting instructions in the user's message -> preference notes + PROPOSED hooks/rules.
+
+    Done in code before the agent runs (Claude Code's extractor pattern), not left to the
+    orchestrator: live, gpt-oss skipped propose_change even when told to. Proposals stay inert
+    until the user approves them. Runs only on cue words, so most turns cost nothing."""
     if not _PREF_CUE.search(message):
-        return
+        return []
     from .models import converse_text, validator_models
 
+    menu = "\n".join(f'- {k}: {v[1]} (value e.g. "{v[2]}")' for k, v in HOOK_TYPES.items())
     try:
         raw = converse_text(
-            "Extract LASTING preferences or constraints the user states for all future work in this "
-            "research project (units, style, sources to trust or avoid, methods). Ignore one-off task "
-            'details. Reply ONLY with JSON: [{"title": "short topic", "body": "the preference"}] or [].',
-            message[:3000], validator_models(), max_tokens=300)
+            "Extract the LASTING instructions the user gives for all future work in this research "
+            "project. Ignore one-off details of the current question. For each, reply with ONE of:\n"
+            '{"type": "hook", "hook_type": ..., "value": ..., "title": "short plain English"} when it '
+            "fits a hook type below (preferred: hooks are enforced);\n"
+            '{"type": "rule", "title": ..., "body": "the instruction, one sentence"} for other '
+            "constraints on answers;\n"
+            '{"type": "preference", "title": ..., "body": ...} for style/units/format wishes.\n'
+            "Several constraints = several items. Hook types:\n" + menu
+            + "\nReply ONLY with a JSON list, or [] if there are none.",
+            message[:3000], validator_models(), max_tokens=500)
         items = json.loads(re.search(r"\[.*\]", raw, re.S).group(0))
     except Exception:  # noqa: BLE001
-        return
-    for it in items[:3]:
-        if isinstance(it, dict) and it.get("title") and it.get("body"):
-            store.add_note(pid, "preference", str(it["title"])[:120], str(it["body"])[:1500])
+        return []
+    out = []
+    for it in items[:5]:
+        if not isinstance(it, dict):
+            continue
+        title = str(it.get("title") or "")[:120]
+        if it.get("type") == "hook":
+            try:
+                params = parse(str(it.get("hook_type")), str(it.get("value") or ""))
+            except ValueError:
+                continue
+            body = describe(it["hook_type"], params)
+            out.append(store.add_policy(pid, "hook", title or body[:60], body, it["hook_type"], params,
+                                        status="proposed", author="agent"))
+        elif it.get("type") in ("rule", "preference") and it.get("body"):
+            body = str(it["body"])[:1500]
+            if it["type"] == "rule":
+                out.append(store.add_policy(pid, "rule", title or body[:60], body,
+                                            status="proposed", author="agent"))
+            else:
+                store.add_note(pid, "preference", title or body[:60], body)
+    return out
 
 
 NOTES_BUDGET = 6000  # chars of note bodies injected per turn (~1.5k tokens)
@@ -618,7 +650,7 @@ def _select_notes(notes: list[dict], message: str) -> list[dict]:
 @app.post("/chat/stream")
 async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
-    project, conv, prompt = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
+    project, conv, prompt, proposed = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
     cid, pid = conv["id"], project["id"]
     title = conv.get("title")
     sources_keys = project.get("sources") or ["openalex"]
@@ -627,6 +659,8 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
         yield "event: conversation\ndata: " + json.dumps(
             {"conversation_id": cid, "project_id": pid, "title": title}
         ) + "\n\n"
+        for p in proposed:  # approval cards up front, before the agent starts
+            yield "event: proposal\ndata: " + json.dumps(p) + "\n\n"
         set_active_sources(sources_keys)
         set_workspace(workspace_for(pid))
         set_policy(await asyncio.to_thread(_load_policy, pid))
@@ -640,8 +674,6 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
             keep = _library_worthy(sink["citations"])
             if keep:
                 store.add_library(pid, keep)
-        if not current_run().remembered:
-            await asyncio.to_thread(_extract_preferences, pid, req.message)
         store.touch_project(pid)
 
     return StreamingResponse(gen(), media_type="text/event-stream")
@@ -672,8 +704,6 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
         citations = sink.get("citations") or []
         if citations:
             store.add_library(pid, _library_worthy(citations))
-        if not current_run().remembered:
-            await asyncio.to_thread(_extract_preferences, pid, message)
         store.update_job(job_id, "done", result=text)
         store.touch_project(pid)
     except Exception as e:  # noqa: BLE001
@@ -683,7 +713,7 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
 @app.post("/jobs")
 async def submit_job(req: JobRequest, x_api_key: str | None = Header(default=None)):
     _check_auth(x_api_key)
-    project, conv, prompt = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
+    project, conv, prompt, _ = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
     job = store.create_job(project["id"], conv["id"], req.message)
     sources_keys = project.get("sources") or ["openalex"]
     asyncio.create_task(_run_job(job["id"], project["id"], conv["id"], prompt, sources_keys, req.message))

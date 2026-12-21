@@ -85,9 +85,16 @@ def _host_blocked(host: str) -> str | None:
 
 
 def url_blocked(url: str) -> str | None:
-    """Reason string if a user hook forbids fetching this URL."""
-    d = _host_blocked(urlsplit(url).hostname or "")
-    return f"refusing: {d} is blocked by one of your rules" if d else None
+    """Reason string if a user hook forbids fetching this URL. Checked on every redirect hop, so
+    exclude_venues also catches a DOI link that lands on the publisher (doi.org/10.3390/… -> mdpi.com)."""
+    host = (urlsplit(url).hostname or "").lower()
+    d = _host_blocked(host)
+    if not d:
+        for p in _of("exclude_venues"):
+            d = next((t for t in p["values"] if t in host or (t.startswith("10.") and t in url.lower())), None)
+            if d:
+                break
+    return f"refusing: {d} is excluded by one of the user's rules" if d else None
 
 
 def source_rejection(src) -> str | None:

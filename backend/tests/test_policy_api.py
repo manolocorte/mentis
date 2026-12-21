@@ -35,7 +35,7 @@ def test_policy_api():
     # the rules reach the agent prompt
     c.patch(f"/policies/{h['id']}", json={"status": "active"})
     conv = c.post(f"/projects/{pid}/conversations", json={}).json()
-    _, _, prompt = server._prepare_turn("hello", conv["id"])
+    _, _, prompt, _ = server._prepare_turn("hello", conv["id"])
     assert "USER RULES" in prompt and "mdpi" in prompt
 
 

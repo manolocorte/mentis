@@ -50,7 +50,7 @@ if __name__ == "__main__":
     print("ok")
 
 
-def test_preference_safety_net():
+def test_instruction_extractor():
     import os
     import tempfile
 
@@ -60,17 +60,21 @@ def test_preference_safety_net():
     st = Store(os.path.join(tempfile.mkdtemp(), "p.db"))
     server.store = st
     calls = []
-    models.converse_text = lambda *a, **k: calls.append(a) or '[{"title": "Units", "body": "SI units, temperatures also in kelvin"}]'
-    server._extract_preferences("p1", "Calculate the COP for 85 C generator.")  # no cue: no call
-    assert not calls and not st.list_notes("p1")
-    server._extract_preferences("p1", "Calculate the COP. From now on I always want SI units with kelvin.")
-    notes = st.list_notes("p1")
-    assert len(calls) == 1 and notes[0]["kind"] == "preference" and "kelvin" in notes[0]["body"]
+    reply = ('[{"type": "hook", "hook_type": "block_domains", "value": "wikipedia.org", "title": "No Wikipedia"},'
+             ' {"type": "hook", "hook_type": "min_sources", "value": "3", "title": "At least 3 sources"},'
+             ' {"type": "hook", "hook_type": "year_range", "value": "someday"},'
+             ' {"type": "preference", "title": "Units", "body": "SI, temperatures also in K"}]')
+    models.converse_text = lambda *a, **k: calls.append(a) or reply
+    assert server._extract_instructions("p1", "Calculate the COP for 85 C generator.") == []  # no cue
+    assert not calls
+    got = server._extract_instructions("p1", "From now on never cite Wikipedia; every answer must cite 3 sources.")
+    assert [p["hook_type"] for p in got] == ["block_domains", "min_sources"]  # invalid one dropped
+    assert all(p["status"] == "proposed" and p["author"] == "agent" for p in got)
+    assert st.list_notes("p1")[0]["body"] == "SI, temperatures also in K"
     models.converse_text = lambda *a, **k: "not json"
-    server._extract_preferences("p1", "never use Wikipedia")  # bad output: no crash, nothing added
-    assert len(st.list_notes("p1")) == 1
+    assert server._extract_instructions("p1", "never use Wikipedia") == []  # bad output: no crash
 
 
 if __name__ == "__main__":
-    test_preference_safety_net()
+    test_instruction_extractor()
     print("ok")
