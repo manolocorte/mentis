@@ -433,12 +433,19 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
         if sink.get("text"):
             store.add_message(cid, "assistant", sink["text"])
         if sink.get("citations"):
-            verified = [c for c in sink["citations"] if c.get("verified")]
-            if verified:
-                store.add_library(pid, verified)
+            keep = _library_worthy(sink["citations"])
+            if keep:
+                store.add_library(pid, keep)
         store.touch_project(pid)
 
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+def _library_worthy(citations: list[dict]) -> list[dict]:
+    """Cited sources worth keeping: DOI-verified papers, and web pages the claim check
+    didn't reject (they have no DOI, so 'verified' is never true for them)."""
+    return [c for c in citations
+            if c.get("verified") or (c.get("url") and c.get("supported") is not False)]
 
 
 # --- background jobs (fire-and-forget; results land in the conversation) ----
@@ -456,7 +463,7 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
         store.add_message(cid, "assistant", text)
         citations = sink.get("citations") or []
         if citations:
-            store.add_library(pid, [c for c in citations if c.get("verified")])
+            store.add_library(pid, _library_worthy(citations))
         store.update_job(job_id, "done", result=text)
         store.touch_project(pid)
     except Exception as e:  # noqa: BLE001

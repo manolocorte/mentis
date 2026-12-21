@@ -152,17 +152,35 @@ function SourcesSummary({ citations }: { citations: Citation[] }) {
   )
 }
 
+// The backend appends "## References" to each answer. Keep it out of the chat flow: a
+// collapsed, per-message section (exports still get the full text).
+function splitRefs(text: string): [string, string] {
+  const i = text.search(/\n#{1,3}\s*References\s*\n/)
+  return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i).replace(/^\s*#{1,3}\s*References\s*/, '')]
+}
+
 function AssistantBubble({ msg }: { msg: AssistantMessage }) {
+  const [body, refs] = splitRefs(msg.content || '')
   return (
     <div className="max-w-2xl w-full rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-5 py-4">
       {msg.status === 'streaming' && <ActivityLine label={msg.activity || 'Working'} />}
       {msg.content && (
         <div className="assistant-prose">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{msg.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{body}</ReactMarkdown>
         </div>
       )}
       <ToolTimeline tools={msg.tools} />
       {msg.status === 'done' && <SourcesSummary citations={msg.citations} />}
+      {refs && (
+        <details className="mt-2 group">
+          <summary className="cursor-pointer select-none font-mono text-[0.7rem] text-stone-500 hover:text-mentis-700 dark:hover:text-mentis-300">
+            References ({msg.citations.length || refs.split(/\n\s*\n/).filter((l) => l.trim()).length})
+          </summary>
+          <div className="assistant-prose refs mt-2">
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{refs}</ReactMarkdown>
+          </div>
+        </details>
+      )}
       {msg.status === 'done' && msg.content && (
         <div className="mt-3 pt-3 border-t border-stone-100 dark:border-stone-800 flex gap-5">
           {(['pdf', 'docx'] as const).map((fmt) => (

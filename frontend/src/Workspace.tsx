@@ -99,7 +99,7 @@ function PanelHeading({ title, sub }: { title: string; sub?: string }) {
 function LibraryPanel({ sources }: { sources: LibrarySource[] }) {
   return (
     <div className="h-full overflow-y-auto px-10 py-8">
-      <PanelHeading title="Library" sub="DOI-verified sources gathered across this project." />
+      <PanelHeading title="Library" sub="Sources cited across this project: DOI-verified papers and web pages." />
       {sources.length === 0 ? (
         <p className="text-sm text-stone-400">No sources yet — run a research or draft request.</p>
       ) : (
@@ -107,8 +107,8 @@ function LibraryPanel({ sources }: { sources: LibrarySource[] }) {
           {sources.map((s, i) => (
             <li key={i} className="py-3">
               <p className="text-[0.92rem] text-stone-800 dark:text-stone-100 leading-snug">
-                {s.doi ? (
-                  <a href={`https://doi.org/${s.doi}`} target="_blank" rel="noopener noreferrer"
+                {s.doi || s.url ? (
+                  <a href={s.doi ? `https://doi.org/${s.doi}` : s.url} target="_blank" rel="noopener noreferrer"
                     className="hover:text-mentis-700 dark:hover:text-mentis-300 hover:underline underline-offset-2">{s.title}</a>
                 ) : s.title}
               </p>
@@ -116,6 +116,8 @@ function LibraryPanel({ sources }: { sources: LibrarySource[] }) {
                 {[s.authors, s.year, s.venue].filter(Boolean).join('  ·  ')}
                 {s.verified
                   ? <span className="text-mentis-600 dark:text-mentis-400">  ·  verified</span>
+                  : s.url && !s.doi
+                  ? <span className="text-stone-400">  ·  web source</span>
                   : <span className="text-amber-600">  ·  unverified</span>}
               </p>
             </li>

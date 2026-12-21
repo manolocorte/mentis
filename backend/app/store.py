@@ -64,6 +64,10 @@ class Store:
                 )
             except sqlite3.OperationalError:
                 pass
+            try:  # web sources (no DOI) are cited by URL
+                c.execute("ALTER TABLE library ADD COLUMN url TEXT DEFAULT ''")
+            except sqlite3.OperationalError:
+                pass
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self._path, timeout=10)
@@ -208,19 +212,19 @@ class Store:
                     continue
                 c.execute(
                     "INSERT OR IGNORE INTO library"
-                    "(project_id,dedup_key,doi,title,authors,year,venue,verified,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    "(project_id,dedup_key,doi,title,authors,year,venue,verified,created_at,url) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (
                         project_id, key, s.get("doi", ""), s.get("title", ""),
                         s.get("authors", ""), str(s.get("year", "")), s.get("venue", ""),
-                        1 if s.get("verified") else 0, now,
+                        1 if s.get("verified") else 0, now, s.get("url", ""),
                     ),
                 )
 
     def get_library(self, project_id: str) -> list[dict]:
         with self._conn() as c:
             rows = c.execute(
-                "SELECT doi,title,authors,year,venue,verified FROM library "
+                "SELECT doi,title,authors,year,venue,verified,url FROM library "
                 "WHERE project_id=? ORDER BY created_at DESC",
                 (project_id,),
             ).fetchall()

@@ -81,6 +81,7 @@ export interface LibrarySource {
   year: string
   venue: string
   verified: number
+  url?: string
 }
 
 export interface StreamCallbacks {
