@@ -1,6 +1,9 @@
 import { useState, useRef, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 import {
   ArrowUp,
   AlertTriangle,
@@ -163,6 +166,14 @@ function SourcesSummary({ citations }: { citations: Citation[] }) {
 
 // The backend appends "## References" to each answer. Keep it out of the chat flow: a
 // collapsed, per-message section (exports still get the full text).
+// gpt-oss writes \( \) and \[ \]; remark-math only knows $$. Single-$ maths is off so
+// "costs $5 and $10" stays text; inline maths becomes $$..$$ on one line.
+export function toDollarMath(text: string): string {
+  return text
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `\n$$\n${m.trim()}\n$$\n`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m) => `$$${m.trim().replace(/\s*\n\s*/g, ' ')}$$`)
+}
+
 function splitRefs(text: string): [string, string] {
   const i = text.search(/\n#{1,3}\s*References\s*\n/)
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i).replace(/^\s*#{1,3}\s*References\s*/, '')]
@@ -193,7 +204,7 @@ function AssistantBubble({ msg }: { msg: AssistantMessage }) {
       {msg.status === 'streaming' && <ActivityLine label={msg.activity || 'Working'} />}
       {msg.content && (
         <div className="assistant-prose">
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{body}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]} rehypePlugins={[rehypeKatex]} components={MD_COMPONENTS}>{toDollarMath(body)}</ReactMarkdown>
         </div>
       )}
       <ToolTimeline tools={msg.tools} />

@@ -142,8 +142,8 @@ author, or finding; only use the sources given.
 - SI units without a solidus: "kg m^-2", "W m^-1 K^-1".
 - Be precise, formal, quantitative — but natural, not templated. No filler, no boilerplate hedging.
 - Do not append your own "References" list — the system builds a verified one.
-- Write equations in plain text with Unicode (Q_gen = m_r·h_vap + …, kg s⁻¹), never LaTeX: the \
-chat and the Word/PDF exports don't render it.
+- Equations: LaTeX inside \\( ... \\) (inline) or \\[ ... \\] (display, on its own lines). Never \
+single $ for maths ($ means money). Keep plain numbers and units in running text outside maths.
 - Every number must come from the SOURCES (cite it) or from the COMPUTED BY THE ANALYST section \
 (report it as a computed result with its inputs) — never from memory, never estimated.
 - Never describe a methodology, data collection, scraping, survey or analysis unless the SOURCES or \
