@@ -264,6 +264,10 @@ def build_supervisor() -> Agent:
     instead of asking for the filename (gpt-oss won't explore on its own; Nova did)."""
     files = _uploaded_files()
     system = prompts.SUPERVISOR_PROMPT
+    skills = tools.list_skills()
+    if skills:  # progressive disclosure: one line each; the body loads via use_skill()
+        system += ("\n\nSKILLS — proven procedures. When a task matches one, call use_skill(name) FIRST "
+                   "and follow it:\n" + "\n".join(f"- {n}: {d}" for n, d in skills))
     if files:
         system += (
             "\n\nFiles the user uploaded to this project: " + ", ".join(files)
@@ -275,7 +279,7 @@ def build_supervisor() -> Agent:
         system_prompt=system,
         callback_handler=None,
         tools=[research, analyze, draft_section, tools.fetch_pdf_text, tools.read_file, tools.verify_doi,
-               tools.update_plan, tools.remember],
+               tools.update_plan, tools.remember, tools.use_skill],
         hooks=[_limiter("orchestrator", ORCHESTRATOR_STEPS)],
         retry_strategy=_retry(),
     )

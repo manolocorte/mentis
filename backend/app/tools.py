@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 
 import httpx
 from strands import tool
@@ -169,6 +170,28 @@ def _window(text: str, offset: int, max_chars: int) -> str:
     if end < len(text):
         part += f"\n\n[chars {offset}-{end} of {len(text)}: call again with offset={end} to read on]"
     return part
+
+
+SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
+
+
+def list_skills() -> list[tuple[str, str]]:
+    """(name, description) from each skill's frontmatter — all the orchestrator sees up front."""
+    out = []
+    for f in sorted(SKILLS_DIR.glob("*.md")):
+        head = f.read_text(encoding="utf-8").split("---")
+        meta = dict(ln.split(":", 1) for ln in head[1].strip().splitlines() if ":" in ln) if len(head) > 2 else {}
+        out.append((meta.get("name", f.stem).strip(), meta.get("description", "").strip()))
+    return out
+
+
+@tool
+def use_skill(name: str) -> str:
+    """Load a research procedure (skill) by name and follow it for the current task."""
+    f = SKILLS_DIR / f"{Path(name).name}.md"
+    if not f.is_file():
+        return "no such skill. Available: " + ", ".join(n for n, _ in list_skills())
+    return f.read_text(encoding="utf-8").split("---", 2)[-1].strip()
 
 
 _NOTE_KINDS = {"preference", "finding", "dead_end", "reference"}
