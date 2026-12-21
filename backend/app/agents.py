@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from strands import Agent, tool
 from strands.event_loop._retry import ModelRetryStrategy
@@ -105,6 +106,7 @@ AVAILABLE_SOURCES = [
 
 
 MAX_RESEARCH_CALLS = 2  # ponytail: per-answer cap; make it a setting if 2 proves too tight
+RESEARCHER_STEPS = 8  # search + fetch a few pages; the cap still stops a loop
 
 
 @tool
@@ -129,10 +131,33 @@ def research(topic: str) -> str:
         system_prompt=prompts.RESEARCHER_PROMPT + f"\n\nEnabled sources this run: {', '.join(active)}.",
         callback_handler=None,
         tools=tool_list,
-        hooks=[_limiter("researcher")],
+        hooks=[_limiter("researcher", RESEARCHER_STEPS)],
         retry_strategy=_retry(),
     )
-    return str(researcher(f"Topic: {topic}"))
+    first_new = len(run.items)
+    try:
+        return str(researcher(f"Topic: {topic}"))
+    except Exception as e:  # noqa: BLE001 — step cap etc.: don't throw away what was found
+        if "step limit" not in str(e) or len(run.items) == first_new:
+            raise
+        logger.info("researcher hit its step cap: returning the %d sources it found",
+                    len(run.items) - first_new)
+        return _found_digest(run.items, first_new)
+
+
+_FIGURE_HINT = re.compile(r"\b(sold|copies|sales|revenue|owners|players|units|million|billion)\b", re.I)
+
+
+def _found_digest(items: list, start: int) -> str:
+    """Numbered sources from this research() call, with the sentences that carry figures
+    (the Researcher ran out of steps before writing its own summary)."""
+    out = ["Sources found (researcher stopped at its step cap; excerpts are verbatim):"]
+    for n, s in enumerate(items[start:], start + 1):
+        out.append(f"[{n}] {s.title} {s.url or s.doi}".rstrip())
+        body = s.text or s.abstract
+        hits = [x.strip() for x in re.split(r"(?<=[.!?])\s+", body) if _FIGURE_HINT.search(x) and re.search(r"\d", x)]
+        out.append("  " + (" ".join(hits[:6])[:900] if hits else body[:400]))
+    return "\n".join(out)
 
 
 @tool

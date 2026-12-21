@@ -62,3 +62,31 @@ def test_draft_section_records_draft():
 if __name__ == "__main__":
     test_draft_section_records_draft()
     print("ok")
+
+
+def test_research_keeps_sources_at_cap():
+    """A Researcher that hits its step cap returns what it fetched, with the figure sentences."""
+    from app import agents
+    from app.sources import Source
+
+    class _CappedAgent:
+        def __init__(self, **_):
+            pass
+
+        def __call__(self, _msg):
+            sources.current().add(Source(title="Stardew Valley (Wikipedia)", authors="", year="n.d.",
+                                         venue="", doi="", url="https://w/Stardew",
+                                         text="A farming game. It has sold over 41 million copies. Fun."))
+            raise RuntimeError("step limit reached (researcher: 8 model calls)")
+
+    agents.Agent = _CappedAgent
+    sources.reset_run()
+    fn = getattr(agents.research, "_tool_func", agents.research)
+    out = fn("indie sales")
+    assert "[1] Stardew Valley (Wikipedia) https://w/Stardew" in out and "41 million copies" in out, out
+    assert "farming game" not in out  # only the figure-bearing sentence
+
+
+if __name__ == "__main__":
+    test_research_keeps_sources_at_cap()
+    print("ok")
