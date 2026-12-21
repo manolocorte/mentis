@@ -39,6 +39,8 @@ TOO_COMPLEX = (
 _FAILURES = [
     (("step limit",), "I ran out of steps before finishing this one. Try a narrower request, or ask "
      "me to do it in parts (e.g. one section at a time)."),
+    (("maximum token limit", "maxtokens"), "My answer ran past the length limit for one reply. Ask "
+     "for it in parts (e.g. the calculation first, then the discussion)."),
     (("423", "locked", "budget"), "The AI provider refused the request: its spending limit or quota "
      "is reached. Check the model budget in the provider console, then try again."),
     (("429", "rate limit", "too many tokens", "throttl"), "The AI provider is rate-limiting us right "

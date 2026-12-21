@@ -197,6 +197,7 @@ def test_failure_reasons():
     assert "ran out of steps" in m("step limit reached (orchestrator: 8 model calls)")
     assert "spending limit" in m("Error code: 423 - Model Locked")
     assert "rate-limiting" in m("ThrottlingException: Too many tokens per day")
+    assert "length limit" in m("Model stopped generating due to maximum token limit.")
     assert m("something odd") == streaming.TOO_COMPLEX
 
 

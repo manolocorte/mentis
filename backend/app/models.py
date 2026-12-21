@@ -85,7 +85,7 @@ def _model(model_id: str, *, temperature: float, max_tokens: int) -> Model:
 
 
 def supervisor_model() -> Model:
-    return _model(get_settings().model_supervisor, temperature=0.2, max_tokens=1500)
+    return _model(get_settings().model_supervisor, temperature=0.2, max_tokens=6000)  # gpt-oss reasons before it acts
 
 
 def worker_model() -> Model:
