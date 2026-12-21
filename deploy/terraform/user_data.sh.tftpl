@@ -16,6 +16,7 @@ SANDBOX_MEMORY='${sandbox_memory}'
 HAS_SCOPUS_KEY='${has_scopus_key}'
 HAS_SCOPUS_TOK='${has_scopus_tok}'
 HAS_GH_TOKEN='${has_gh_token}'
+HAS_SCW_KEY='${has_scw_key}'
 # ---------------------------------------------------------------------------
 
 # Hostname to serve on: custom domain, else <eip>.sslip.io (no DNS setup needed).
@@ -75,6 +76,16 @@ GITHUB_TOKEN=""
 if [ "$HAS_SCOPUS_KEY" = "1" ]; then SCOPUS_API_KEY="$(get_secret /mentis/scopus_api_key)"; fi
 if [ "$HAS_SCOPUS_TOK" = "1" ]; then SCOPUS_INSTTOKEN="$(get_secret /mentis/scopus_insttoken)"; fi
 if [ "$HAS_GH_TOKEN" = "1" ]; then GITHUB_TOKEN="$(get_secret /mentis/github_token)"; fi
+# Scaleway key present -> switch models to Scaleway (EU, OpenAI-compatible) instead of Bedrock.
+LLM_ENV=""
+if [ "$HAS_SCW_KEY" = "1" ]; then
+  LLM_ENV="LLM_PROVIDER=openai
+LLM_API_KEY=$(get_secret /mentis/scaleway_api_key)
+MODEL_SUPERVISOR=gpt-oss-120b
+MODEL_WORKER=mistral-small-3.2-24b-instruct-2506
+MODEL_DRAFT=mistral-small-3.2-24b-instruct-2506
+MODEL_VERIFY=mistral-small-3.2-24b-instruct-2506"
+fi
 
 # Clone the app.
 CLONE_URL="$GIT_REPO"
@@ -104,6 +115,7 @@ CONTACT_EMAIL=$CONTACT_EMAIL
 SCOPUS_API_KEY=$SCOPUS_API_KEY
 SCOPUS_INSTTOKEN=$SCOPUS_INSTTOKEN
 STORE_PATH=/data/mentis.db
+$LLM_ENV
 ENV
 chmod 600 backend/.env
 

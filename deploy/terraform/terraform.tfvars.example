@@ -17,6 +17,9 @@ auth_username = "manolo"
 # scopus_insttoken = "uva-institutional-token"
 # contact_email    = "you@example.com"
 
+# Use Scaleway (EU, OpenAI-compatible) instead of Bedrock. Leave unset for Bedrock.
+# scaleway_api_key = "scw-secret-key"
+
 # Custom domain (optional). Leave unset to use <eip>.sslip.io (no DNS setup).
 # domain     = "mentis.example.com"
 # acme_email = "you@example.com"

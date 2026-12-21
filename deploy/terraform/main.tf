@@ -170,6 +170,13 @@ resource "aws_ssm_parameter" "scopus_api_key" {
   value = var.scopus_api_key
 }
 
+resource "aws_ssm_parameter" "scaleway_api_key" {
+  count = var.scaleway_api_key == "" ? 0 : 1
+  name  = "/mentis/scaleway_api_key"
+  type  = "SecureString"
+  value = var.scaleway_api_key
+}
+
 resource "aws_ssm_parameter" "scopus_insttoken" {
   count = var.scopus_insttoken == "" ? 0 : 1
   name  = "/mentis/scopus_insttoken"
@@ -224,6 +231,7 @@ resource "aws_instance" "mentis" {
     has_scopus_key = var.scopus_api_key == "" ? "0" : "1"
     has_scopus_tok = var.scopus_insttoken == "" ? "0" : "1"
     has_gh_token   = var.github_token == "" ? "0" : "1"
+    has_scw_key    = var.scaleway_api_key == "" ? "0" : "1"
   })
 
   user_data_replace_on_change = true

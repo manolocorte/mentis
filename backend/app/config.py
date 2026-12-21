@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     model_verify: str = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"   # citation verification
     embed_model: str = "amazon.titan-embed-text-v2:0"
 
+    # --- Provider switch. "openai" = any OpenAI-compatible API (Scaleway by default); the
+    # model_* IDs above must then be that provider's model names (set via env). ---
+    llm_provider: str = "bedrock"             # "bedrock" | "openai"
+    llm_base_url: str = "https://api.scaleway.ai/v1"
+    llm_api_key: str | None = None
+
     # --- Research tools ---
     scopus_api_key: str | None = None
     scopus_insttoken: str | None = None  # UVa institutional token for off-campus full access

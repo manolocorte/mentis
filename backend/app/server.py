@@ -141,6 +141,7 @@ async def health() -> dict:
     return {
         "status": "ok",
         "region": settings.aws_region,
+        "llm_provider": settings.llm_provider,
         "supervisor_model": settings.model_supervisor,
         "draft_model": settings.model_draft,
         "scopus": bool(settings.scopus_api_key),

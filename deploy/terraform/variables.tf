@@ -72,6 +72,13 @@ variable "scopus_api_key" {
   sensitive   = true
 }
 
+variable "scaleway_api_key" {
+  description = "Scaleway Generative APIs secret key (optional). When set, the box uses Scaleway models instead of Bedrock."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "scopus_insttoken" {
   description = "Scopus institutional token (optional)."
   type        = string
