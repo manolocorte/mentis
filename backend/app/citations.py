@@ -201,7 +201,7 @@ def finalize_with_references(text: str) -> tuple[str, list[dict]]:
                 flag = "  *[DOI unverified]*" if s.doi else "  *[no DOI]*"
             else:
                 flag = ""
-            lines.append(f"[{n}] {s.authors} ({s.year}). {s.title}. {s.venue}.{doi_txt}{flag}")
+            lines.append(f"[{n}] {s.authors} ({s.year}). {s.title.rstrip(' .')}. {s.venue}.{doi_txt}{flag}")
             records.append(
                 {
                     "n": n, "title": s.title, "authors": s.authors, "year": s.year,

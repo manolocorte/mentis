@@ -81,3 +81,39 @@ def test_no_paywall_circumvention():
 if __name__ == "__main__":
     test_no_paywall_circumvention()
     print("ok")
+
+
+def test_paywall_memory():
+    from app import sources as S
+
+    run = S.reset_run()
+    pdf = getattr(tools.fetch_pdf_text, "_tool_func", tools.fetch_pdf_text)
+    real_oa, real_get = tools._open_access_pdf, tools._web_get
+
+    class _Page:
+        content, text = b"<html>paywall</html>", "<html>paywall</html>"
+
+    calls = []
+    tools._open_access_pdf = lambda doi: ("", {"title": "Paper " + doi[-1]})
+    tools._web_get = lambda u: calls.append(u) or _Page()
+    try:
+        first = pdf("https://doi.org/10.1016/j.x.2020.1")
+        assert first.startswith("PAYWALLED") and "STOP" not in first
+        again = pdf("https://doi.org/10.1016/j.x.2020.1")  # known: no second network hit
+        assert again.startswith("PAYWALLED") and len(calls) == 1
+        second = getattr(tools.fetch_url, "_tool_func", tools.fetch_url)("https://doi.org/10.1016/j.x.2020.2")
+        assert "STOP fetching" in second  # DOI via fetch_url goes through the same path
+        assert [p["title"] for p in run.paywalled] == ["Paper 1", "Paper 2"]
+        from app.streaming import _rule_check
+        from app import hooks
+
+        hooks.set_policy({})
+        note = _rule_check("Answer [1].")
+        assert "Full text not accessible" in note and "*Paper 1*" in note and "Upload the PDFs" in note
+    finally:
+        tools._open_access_pdf, tools._web_get = real_oa, real_get
+
+
+if __name__ == "__main__":
+    test_paywall_memory()
+    print("ok")

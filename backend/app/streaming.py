@@ -115,7 +115,13 @@ def _rule_check(text: str) -> str:
     broken = draft_problems(text, current().items)
     if current().dropped:
         logger.info("hooks dropped %d source(s) this run", current().dropped)
-    return text + ("\n\n> **Rule check failed:** " + "; ".join(broken) if broken else "")
+    text += ("\n\n> **Rule check failed:** " + "; ".join(broken)) if broken else ""
+    if pw := current().paywalled:  # always say what we couldn't read (in code: the model forgets)
+        names = "; ".join(f"*{p['title']}* (https://doi.org/{p['doi']})" for p in pw[:5])
+        text += (f"\n\n> **Full text not accessible:** I wanted to read {len(pw)} paper(s) in full but they are "
+                 f"paywalled and your account has no full-text access: {names}. This answer uses their abstracts "
+                 "and the open-access papers instead. Upload the PDFs to the project to have them read in full.")
+    return text
 
 
 async def run_agent_sse(

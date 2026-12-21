@@ -46,7 +46,7 @@ def search_literature(query: str, limit: int = 8) -> str:
     params = {
         "search": query,
         "per-page": min(max(limit, 1), 25),
-        "select": "title,publication_year,doi,authorships,primary_location,abstract_inverted_index",
+        "select": "title,publication_year,doi,authorships,primary_location,abstract_inverted_index,open_access",
     }
     try:
         r = httpx.get("https://api.openalex.org/works", params=params, headers=_ua(), timeout=25)
@@ -76,8 +76,9 @@ def search_literature(query: str, limit: int = 8) -> str:
                               abstract=snippet, publisher=publisher))
         if not idx:
             continue
+        access = "open access: full text readable" if (w.get("open_access") or {}).get("is_oa") else _PAYWALL_TAG
         lines.append(
-            f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'}\n    {snippet}"
+            f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'} [{access}]\n    {snippet}"
         )
     return "\n".join(lines)
 
@@ -124,7 +125,9 @@ def scopus_search(query: str, limit: int = 8) -> str:
         )
         if not idx:
             continue
-        lines.append(f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'}")
+        oa = str(e.get("openaccessFlag", e.get("openaccess", ""))).lower() in ("true", "1")
+        access = "open access: full text readable" if oa else _PAYWALL_TAG
+        lines.append(f"[{idx}] {title} — {authors} ({year}). {venue}. DOI: {doi or 'n/a'} [{access}]")
     return "\n".join(lines)
 
 
@@ -308,6 +311,8 @@ def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
     m = _DOI_RE.search(url)
     doi = m.group(1).rstrip(".,;)") if m and ("doi.org/" in url or url.startswith("10.")) else ""
     meta: dict = {}
+    if doi and any(p["doi"] == doi for p in current().paywalled):
+        return _paywall(doi, "")  # already known: don't spend another fetch on it
     try:
         if doi:  # DOI links land on the publisher's web page, not the PDF: ask OpenAlex for the OA copy
             oa, meta = _open_access_pdf(doi)
@@ -316,12 +321,16 @@ def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
         if not r.content.startswith(b"%PDF"):
             pm = _PDF_META.search(r.text)  # article pages name their PDF in a citation_pdf_url tag
             if not pm:
+                if doi:
+                    return _paywall(doi, meta.get("title") or "")
                 return ("This link is a web page, not a PDF, and no open-access PDF was found "
                         "(likely paywalled). Use the abstract, or ask the user to upload the PDF.")
             r = _web_get(pm.group(1) or pm.group(2))
         text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(r.content)).pages)
         current().read_external = True
     except Exception as e:  # noqa: BLE001
+        if doi and re.search(r"\b(401|402|403)\b", str(e)):
+            return _paywall(doi, meta.get("title") or "")
         return f"could not fetch/parse PDF: {e}"
     if not text.strip():
         return "PDF had no extractable text (scanned?)."
@@ -338,6 +347,25 @@ def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
             return "This paper is excluded by one of the user's rules (venue or year): don't use it."
         head = f"[{idx}] {meta.get('title') or doi} — https://doi.org/{doi}\n"
     return head + _window(text, offset, max_chars)
+
+
+_PAYWALL_TAG = "paywalled: abstract only, don't fetch"
+PAYWALL_LIMIT = 2
+
+
+def _paywall(doi: str, title: str) -> str:
+    """Record a paper we wanted in full but can't read (listed to the user at the end), and stop
+    the agent chasing more after PAYWALL_LIMIT: each attempt burns a step from a small budget."""
+    run = current()
+    if not any(p["doi"] == doi for p in run.paywalled):
+        run.paywalled.append({"doi": doi, "title": title or doi})
+    msg = (f"PAYWALLED: {doi} has no open-access copy and the user's account has no full-text access. "
+           "Use its abstract (already in the search results).")
+    if len(run.paywalled) >= PAYWALL_LIMIT:
+        msg += (f" That is {len(run.paywalled)} paywalls this answer: STOP fetching full texts now. Work from "
+                "the abstracts and papers marked open access; the user is told automatically which papers "
+                "were out of reach.")
+    return msg
 
 
 def _extract_text(path) -> str:
@@ -593,6 +621,9 @@ def fetch_url(url: str, max_chars: int = 12000) -> str:
     from urllib.parse import urlsplit
 
     parts = urlsplit(url)
+    if (parts.hostname or "").endswith("doi.org") and _DOI_RE.search(url):
+        # a DOI lands on the publisher's (often paywalled) page: find the legal open-access copy instead
+        return getattr(fetch_pdf_text, "_tool_func", fetch_pdf_text)(url, max_chars=max_chars)
     get_url = url
     if (parts.hostname or "").endswith("wikipedia.org") and parts.path.startswith("/wiki/"):
         # article body only (tables included), without the menus/language list that eat max_chars
