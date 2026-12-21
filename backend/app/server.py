@@ -117,7 +117,7 @@ def _derive_title(message: str) -> str:
 
 def _build_prompt(
     project: dict | None, history: list[dict], message: str, files: list[str] | None = None,
-    notes: str = "",
+    notes: str = "", summary: str = "",
 ) -> str:
     """Compose the agent prompt with project brief + recent history (continuity)."""
     from datetime import date
@@ -133,8 +133,12 @@ def _build_prompt(
             "FILES UPLOADED TO THIS PROJECT (read documents with read_file(name); "
             "spreadsheets/images via analyze()):\n" + ", ".join(files)
         )
+    if summary:
+        parts.append("EARLIER IN THIS CONVERSATION (summary):\n" + summary)
     if history:
-        convo = "\n".join(f"{m['role']}: {m['content'][:600]}" for m in history)
+        # the last exchange in full (e.g. the outline the user just said "go" to), older turns clipped
+        convo = "\n".join(f"{m['role']}: {m['content'][: 4000 if i >= len(history) - 2 else 600]}"
+                          for i, m in enumerate(history))
         parts.append("CONVERSATION SO FAR:\n" + convo)
     if history and history[-1]["role"] == "assistant" and "?" in history[-1]["content"][-400:]:
         # The user is answering our question. Without this, gpt-oss keeps asking more questions.
@@ -415,6 +419,7 @@ def _prepare_turn(message: str, conversation_id: str | None):
     else:
         project = store.get_project(conv["project_id"])
     history = store.get_messages(conv["id"], limit=settings.history_limit)
+    summary = _compact(conv["id"])
     title = conv.get("title")
     if (title in (None, "", "New conversation")) and not history:
         derived = _derive_title(message)
@@ -425,8 +430,40 @@ def _prepare_turn(message: str, conversation_id: str | None):
     ws = workspace_for(project["id"])
     ws_files = sorted(p.name for p in ws.iterdir() if p.is_file()) if ws.exists() else []
     prompt = _build_prompt(project, history, message, ws_files,
-                           _notebook_context(store.list_notes(project["id"]), message))
+                           _notebook_context(store.list_notes(project["id"]), message), summary)
     return project, conv, prompt
+
+
+COMPACT_EVERY = 6  # summarise once this many messages have fallen out of the history window
+
+
+def _compact(cid: str) -> str:
+    """Rolling summary of the messages older than the history window (Claude Code's compaction,
+    minus the layers we don't need): previous summary + newly-dropped messages → new summary, in
+    batches so it's one cheap call per few turns. On failure keep the old summary — never retry
+    in a loop."""
+    summary, upto = store.get_summary(cid)
+    msgs = store.get_messages(cid, limit=10_000)
+    older = msgs[: max(0, len(msgs) - settings.history_limit)]
+    if len(older) - upto < COMPACT_EVERY:
+        return summary
+    from .models import converse_text, validator_models
+
+    new = "\n".join(f"{m['role']}: {m['content'][:2000]}" for m in older[upto:])
+    try:
+        out = converse_text(
+            "Summarise a research conversation for the assistant's own memory. Keep: the user's goals, "
+            "decisions and agreed outlines, preferences, key figures WITH their citations, files used, "
+            "and open tasks. Drop pleasantries and process chatter. At most 250 words, plain text.",
+            f"PREVIOUS SUMMARY:\n{summary or '(none)'}\n\nNEWER MESSAGES:\n{new}",
+            validator_models(), max_tokens=600)
+    except Exception:  # noqa: BLE001
+        _app_log.warning("compaction failed for %s; keeping the previous summary", cid)
+        return summary
+    if out.strip():
+        summary = out.strip()
+        store.set_summary(cid, summary, len(older))
+    return summary
 
 
 NOTES_BUDGET = 6000  # chars of note bodies injected per turn (~1.5k tokens)

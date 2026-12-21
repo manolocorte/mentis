@@ -33,7 +33,7 @@ def _run(agent) -> str:
 def test_salvage():
     streaming.finalize_with_references = lambda t: (t + "\n\n## References", [])  # no network
     assert _run(_DiesAfterDraft()).startswith("Terraria sold over 58 million")
-    assert _run(_DiesBeforeDraft()) == streaming.TOO_COMPLEX
+    assert "ran out of steps" in _run(_DiesBeforeDraft())  # named reason, not the generic one
 
 
 if __name__ == "__main__":
@@ -189,4 +189,17 @@ def test_plan_streams():
 
 if __name__ == "__main__":
     test_plan_streams()
+    print("ok")
+
+
+def test_failure_reasons():
+    m = streaming.failure_message
+    assert "ran out of steps" in m("step limit reached (orchestrator: 8 model calls)")
+    assert "spending limit" in m("Error code: 423 - Model Locked")
+    assert "rate-limiting" in m("ThrottlingException: Too many tokens per day")
+    assert m("something odd") == streaming.TOO_COMPLEX
+
+
+if __name__ == "__main__":
+    test_failure_reasons()
     print("ok")

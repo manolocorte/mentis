@@ -68,6 +68,11 @@ class Store:
                 )
             except sqlite3.OperationalError:
                 pass
+            for col in ("summary TEXT DEFAULT ''", "summary_upto INTEGER DEFAULT 0"):
+                try:  # compaction: rolling summary of messages older than the history window
+                    c.execute(f"ALTER TABLE conversations ADD COLUMN {col}")
+                except sqlite3.OperationalError:
+                    pass
             try:  # web sources (no DOI) are cited by URL
                 c.execute("ALTER TABLE library ADD COLUMN url TEXT DEFAULT ''")
             except sqlite3.OperationalError:
@@ -189,12 +194,23 @@ class Store:
 
     def get_messages(self, conversation_id: str, limit: int = 50) -> list[dict]:
         with self._conn() as c:
-            rows = c.execute(
+            rows = c.execute(  # the LATEST `limit` messages, returned oldest-first
                 "SELECT role,content,created_at FROM messages WHERE conversation_id=? "
-                "ORDER BY id ASC LIMIT ?",
+                "ORDER BY id DESC LIMIT ?",
                 (conversation_id, limit),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [dict(r) for r in reversed(rows)]
+
+    def get_summary(self, conversation_id: str) -> tuple[str, int]:
+        with self._conn() as c:
+            r = c.execute("SELECT summary, summary_upto FROM conversations WHERE id=?",
+                          (conversation_id,)).fetchone()
+        return (r["summary"] or "", r["summary_upto"] or 0) if r else ("", 0)
+
+    def set_summary(self, conversation_id: str, summary: str, upto: int) -> None:
+        with self._conn() as c:
+            c.execute("UPDATE conversations SET summary=?, summary_upto=? WHERE id=?",
+                      (summary, upto, conversation_id))
 
     def get_project_drafts(self, pid: str, max_chars: int = 20000) -> str:
         """Concatenate the assistant-written material across all of a project's

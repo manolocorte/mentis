@@ -34,6 +34,30 @@ TOO_COMPLEX = (
     "in one go. Please try reformulating it, or breaking it into smaller, more specific questions."
 )
 
+# Named failure reasons (Claude Code's typed terminal states): tell the user what actually
+# happened and what to do, instead of one generic message. First match wins.
+_FAILURES = [
+    (("step limit",), "I ran out of steps before finishing this one. Try a narrower request, or ask "
+     "me to do it in parts (e.g. one section at a time)."),
+    (("423", "locked", "budget"), "The AI provider refused the request: its spending limit or quota "
+     "is reached. Check the model budget in the provider console, then try again."),
+    (("429", "rate limit", "too many tokens", "throttl"), "The AI provider is rate-limiting us right "
+     "now. Wait a minute and try again."),
+    (("401", "403", "unauthorized", "api key"), "The AI provider rejected our credentials. The API "
+     "key needs checking on the server."),
+    (("timeout", "timed out", "connect"), "The AI provider didn't respond in time. Try again in a "
+     "moment."),
+]
+
+
+def failure_message(err: str) -> str:
+    low = err.lower()
+    for needles, msg in _FAILURES:
+        if any(n in low for n in needles):
+            return msg
+    return TOO_COMPLEX
+
+
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 
 
@@ -131,7 +155,9 @@ async def run_agent_sse(
             # there is one, else bail gracefully.
             final_text = current().last_draft
         if not final_text.strip():
-            final_text = TOO_COMPLEX
+            final_text = (f"This took longer than the {get_settings().run_timeout // 60}-minute limit for "
+                          "one answer. Try it as a background job (clock button), or in smaller parts."
+                          if timed_out else TOO_COMPLEX)
         else:
             final_text, citations = await asyncio.to_thread(finalize_with_references, final_text)
             if artifact_base:
@@ -142,11 +168,11 @@ async def run_agent_sse(
             sink["text"] = final_text
             sink["citations"] = citations
         yield _sse("run_finished", {"text": final_text})
-    except Exception:  # noqa: BLE001
-        # Step-cap abort, model error after the single retry, etc. Log the real cause,
-        # show the user a calm message rather than a raw stack/error event.
+    except Exception as exc:  # noqa: BLE001
+        # Step-cap abort, model error after the single retry, etc. Log the real cause and tell
+        # the user which kind of failure it was (never the raw error or stack).
         logger.exception("agent run failed")
-        text, citations = TOO_COMPLEX, []
+        text, citations = failure_message(f"{exc} {exc.__cause__ or ''}"), []
         if current().last_draft:
             # The run died AFTER the Writer finished (e.g. one extra step over the cap): the draft
             # is the answer — don't throw finished work away.
