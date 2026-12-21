@@ -25,3 +25,28 @@ def test_check_figures():
 if __name__ == "__main__":
     test_check_figures()
     print("ok")
+
+
+def test_fullwidth_cites():
+    from app.citations import _cited_numbers, _normalize_cites
+
+    t = _normalize_cites("retained 94.1 %【1】 and 63 %【2†L10-L12】 and【1, 3】")
+    assert t == "retained 94.1 %[1] and 63 %[2] and[1, 3]", t
+    assert _cited_numbers(t) == [1, 2, 3]
+
+
+if __name__ == "__main__":
+    test_fullwidth_cites()
+    print("ok")
+
+
+def test_percentages_checked():
+    src = [Source(title="t", authors="", year="", venue="", doi="", url="u",
+                  text="retained 94.1 % after 500 cycles; 74.5 % after 140 cycles; 105 to 65 mAh")]
+    out, n = check_figures("Cr retained 94 % [1]. Loss fell from 38.5 % to 25.5 % [1].", src)
+    assert n == 2 and "94 % [1]" in out and "38.5 % *(not in source)*" in out, out
+
+
+if __name__ == "__main__":
+    test_percentages_checked()
+    print("ok")

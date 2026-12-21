@@ -24,6 +24,14 @@ _REF_HEADING = re.compile(r"(?im)^\s*(?:#+\s*)?(?:\*\*)?\s*references\s*(?:\*\*)
 _UA = {"User-Agent": "Mentis/0.1 (mailto:research@example.org)"}
 
 
+_FULLWIDTH_CITE = re.compile(r"【\s*(\d[\d,\s–—-]*)(?:†[^】]*)?】")
+
+
+def _normalize_cites(text: str) -> str:
+    """gpt-oss cites as 【1】 or 【1†source】: rewrite to [1] so references and checks run."""
+    return _FULLWIDTH_CITE.sub(lambda m: f"[{m.group(1).strip()}]", text)
+
+
 def _cited_numbers(text: str) -> list[int]:
     """Extract all cited indices, handling grouped/ranged forms: [1], [1, 2], [3-5]."""
     nums: set[int] = set()
@@ -89,7 +97,7 @@ def _check_support(draft: str, pairs: list[tuple[int, object]]) -> dict[int, boo
 
 
 _NUM = re.compile(
-    r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s*(million|billion|thousand|M|B|bn|k)\b)?",
+    r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s*(?:(million|billion|thousand|M|B|bn|k)\b|(%)))?",
 )
 _MULT = {"million": 1e6, "m": 1e6, "billion": 1e9, "b": 1e9, "bn": 1e9, "thousand": 1e3, "k": 1e3}
 _UNVERIFIED = " *(not in source)*"
@@ -104,6 +112,8 @@ def _figures(text: str) -> list[tuple[re.Match, float]]:
         unit = m.group(2)
         if unit:
             v *= _MULT[unit.lower()]
+        elif m.group(3):  # percentages: the key figures in papers (retention, efficiency)
+            pass
         elif v < 100 or (1900 <= v <= 2100 and "." not in m.group(1)):
             continue  # ponytail: bare ranks/counts/years unchecked; tighten if they get faked
         out.append((m, v))
@@ -135,7 +145,9 @@ def check_figures(body: str, sources: list) -> tuple[str, int]:
             known = [v for ev in evidence for _, v in _figures(ev)]
             plain = _CITE_GROUP.sub(lambda m: " " * len(m.group(0)), seg)  # don't check the [n] markers
             for m, v in reversed(_figures(plain)):
-                if not any(abs(v - k) <= 0.03 * max(v, k) for k in known):
+                # %: within rounding (94 vs 94.1); others: within 3% (58 million vs 58.7 million)
+                tol = (lambda k: 0.15) if m.group(3) else (lambda k: 0.03 * max(v, k))
+                if not any(abs(v - k) <= tol(k) for k in known):
                     seg = seg[: m.end()] + _UNVERIFIED + seg[m.end():]
                     flagged += 1
             new_parts.append(seg)
@@ -146,6 +158,7 @@ def check_figures(body: str, sources: list) -> tuple[str, int]:
 def finalize_with_references(text: str) -> tuple[str, list[dict]]:
     """Return (text_with_verified_references, citation_records). Network-bound — call via to_thread."""
     coll = current()
+    text = _normalize_cites(text)
     cited = _cited_numbers(text)
     body = _strip_model_refs(text)
     body, n_flagged = check_figures(body, coll.items)
