@@ -36,6 +36,23 @@ def _abstract_from_inverted(idx: dict | None) -> str:
     return " ".join(w for _, w in positions)[:600]
 
 
+def _once(fn):
+    """Per-run memo for fetch tools: gpt-oss re-fetched one broken link 4 times in a row, a step
+    each. A repeat gets the first outcome back, plus a nudge, without another network call."""
+    import functools
+
+    @functools.wraps(fn)
+    def wrapper(url: str, *a, **k):
+        key = f"{url}|{a}|{sorted(k.items())}"
+        seen = current().fetched
+        if key in seen:
+            return ("ALREADY FETCHED this answer — don't fetch it again. It returned: " + seen[key][:400])
+        out = fn(url, *a, **k)
+        seen[key] = out
+        return out
+    return wrapper
+
+
 @tool
 def search_literature(query: str, limit: int = 8) -> str:
     """Search peer-reviewed scientific literature (OpenAlex). Returns a numbered list of
@@ -301,6 +318,7 @@ def update_plan(steps: list[dict]) -> str:
 
 
 @tool
+@_once
 def fetch_pdf_text(url: str, max_chars: int = 8000, offset: int = 0) -> str:
     """Read a paper's full text from a PDF link, an article page or a DOI link (finds the
     open-access PDF). Returns max_chars characters starting at `offset`; the footer gives the
@@ -613,6 +631,7 @@ def web_search(query: str, limit: int = 6) -> str:
 
 
 @tool
+@_once
 def fetch_url(url: str, max_chars: int = 12000) -> str:
     """Read a public web page or JSON API (e.g. a Wikipedia article, a company report page,
     https://steamspy.com/api.php?request=appdetails&appid=<id>) and return its text, recorded as a

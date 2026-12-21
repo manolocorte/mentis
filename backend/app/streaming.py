@@ -200,7 +200,8 @@ async def run_agent_sse(
             # The run died AFTER the Writer finished (e.g. one extra step over the cap): the draft
             # is the answer — don't throw finished work away.
             logger.info("run failed after drafting: returning the Writer's draft")
-            text, citations = await asyncio.to_thread(finalize_with_references, current().last_draft)
+            text, citations = await asyncio.to_thread(finalize_with_references,
+                                                      _rule_check(current().last_draft))
             if citations:
                 yield _sse("citations", {"items": citations})
         if sink is not None:

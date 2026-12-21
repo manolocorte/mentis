@@ -40,6 +40,7 @@ class SourceCollector:
     plan: list = field(default_factory=list)  # visible task list (update_plan), streamed to the UI
     plan_rev: int = 0
     paywalled: list = field(default_factory=list)  # [{"doi","title"}] wanted in full, no access
+    fetched: dict = field(default_factory=dict)  # url -> start of what the fetch returned
     dropped: int = 0         # sources removed by the user's hooks this run
     read_external: bool = False  # fetched web content this run: proposals get flagged
     proposals: list = field(default_factory=list)  # propose_change() results, streamed as cards

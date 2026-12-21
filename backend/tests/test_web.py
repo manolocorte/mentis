@@ -100,7 +100,7 @@ def test_paywall_memory():
         first = pdf("https://doi.org/10.1016/j.x.2020.1")
         assert first.startswith("PAYWALLED") and "STOP" not in first
         again = pdf("https://doi.org/10.1016/j.x.2020.1")  # known: no second network hit
-        assert again.startswith("PAYWALLED") and len(calls) == 1
+        assert "ALREADY FETCHED" in again and "PAYWALLED" in again and len(calls) == 1
         second = getattr(tools.fetch_url, "_tool_func", tools.fetch_url)("https://doi.org/10.1016/j.x.2020.2")
         assert "STOP fetching" in second  # DOI via fetch_url goes through the same path
         assert [p["title"] for p in run.paywalled] == ["Paper 1", "Paper 2"]
@@ -116,4 +116,29 @@ def test_paywall_memory():
 
 if __name__ == "__main__":
     test_paywall_memory()
+    print("ok")
+
+
+def test_repeat_fetch_guard():
+    from app import sources as S
+
+    S.reset_run()
+    real_get, calls = tools._web_get, []
+
+    class _R:
+        headers = {"content-type": "text/plain"}
+        text = "page body"
+
+    tools._web_get = lambda u: calls.append(u) or _R()
+    try:
+        f = getattr(tools.fetch_url, "_tool_func", tools.fetch_url)
+        assert "page body" in f("https://example.org/a")
+        again = f("https://example.org/a")
+        assert again.startswith("ALREADY FETCHED") and "page body" in again and len(calls) == 1
+    finally:
+        tools._web_get = real_get
+
+
+if __name__ == "__main__":
+    test_repeat_fetch_guard()
     print("ok")
