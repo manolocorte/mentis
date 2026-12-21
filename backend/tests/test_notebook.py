@@ -48,3 +48,29 @@ def test_notebook():
 if __name__ == "__main__":
     test_notebook()
     print("ok")
+
+
+def test_preference_safety_net():
+    import os
+    import tempfile
+
+    from app import models, server
+    from app.store import Store
+
+    st = Store(os.path.join(tempfile.mkdtemp(), "p.db"))
+    server.store = st
+    calls = []
+    models.converse_text = lambda *a, **k: calls.append(a) or '[{"title": "Units", "body": "SI units, temperatures also in kelvin"}]'
+    server._extract_preferences("p1", "Calculate the COP for 85 C generator.")  # no cue: no call
+    assert not calls and not st.list_notes("p1")
+    server._extract_preferences("p1", "Calculate the COP. From now on I always want SI units with kelvin.")
+    notes = st.list_notes("p1")
+    assert len(calls) == 1 and notes[0]["kind"] == "preference" and "kelvin" in notes[0]["body"]
+    models.converse_text = lambda *a, **k: "not json"
+    server._extract_preferences("p1", "never use Wikipedia")  # bad output: no crash, nothing added
+    assert len(st.list_notes("p1")) == 1
+
+
+if __name__ == "__main__":
+    test_preference_safety_net()
+    print("ok")

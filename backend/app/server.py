@@ -26,6 +26,7 @@ from .compiler import compile_whitepaper
 from .config import get_settings
 from .export import build_docx, build_pdf
 from .sandbox import set_workspace, workspace_for
+from .sources import current as current_run
 from .sources import set_active_sources
 from .store import get_store
 from .streaming import run_agent_sse
@@ -466,6 +467,32 @@ def _compact(cid: str) -> str:
     return summary
 
 
+_PREF_CUE = re.compile(r"\b(from now on|always|never|i prefer|i'd rather|please use|don't use|do not use|"
+                       r"stop using|in (?:the )?future)\b", re.I)
+
+
+def _extract_preferences(pid: str, message: str) -> None:
+    """Safety net for the notebook (Claude Code's background memory extractor, made cheap): if the
+    user stated a lasting preference and the agent didn't remember() anything, one small-model call
+    pulls it out. Only runs on cue words, so most turns cost nothing."""
+    if not _PREF_CUE.search(message):
+        return
+    from .models import converse_text, validator_models
+
+    try:
+        raw = converse_text(
+            "Extract LASTING preferences or constraints the user states for all future work in this "
+            "research project (units, style, sources to trust or avoid, methods). Ignore one-off task "
+            'details. Reply ONLY with JSON: [{"title": "short topic", "body": "the preference"}] or [].',
+            message[:3000], validator_models(), max_tokens=300)
+        items = json.loads(re.search(r"\[.*\]", raw, re.S).group(0))
+    except Exception:  # noqa: BLE001
+        return
+    for it in items[:3]:
+        if isinstance(it, dict) and it.get("title") and it.get("body"):
+            store.add_note(pid, "preference", str(it["title"])[:120], str(it["body"])[:1500])
+
+
 NOTES_BUDGET = 6000  # chars of note bodies injected per turn (~1.5k tokens)
 
 
@@ -532,6 +559,8 @@ async def chat_stream(req: ChatRequest, x_api_key: str | None = Header(default=N
             keep = _library_worthy(sink["citations"])
             if keep:
                 store.add_library(pid, keep)
+        if not current_run().remembered:
+            await asyncio.to_thread(_extract_preferences, pid, req.message)
         store.touch_project(pid)
 
     return StreamingResponse(gen(), media_type="text/event-stream")
@@ -545,7 +574,8 @@ def _library_worthy(citations: list[dict]) -> list[dict]:
 
 
 # --- background jobs (fire-and-forget; results land in the conversation) ----
-async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: list[str]) -> None:
+async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: list[str],
+                   message: str = "") -> None:
     # Runs on the event loop via the SAME async path as interactive chat (proven),
     # just without streaming to a client — consume the generator and keep the result.
     try:
@@ -560,6 +590,8 @@ async def _run_job(job_id: str, pid: str, cid: str, prompt: str, sources_keys: l
         citations = sink.get("citations") or []
         if citations:
             store.add_library(pid, _library_worthy(citations))
+        if not current_run().remembered:
+            await asyncio.to_thread(_extract_preferences, pid, message)
         store.update_job(job_id, "done", result=text)
         store.touch_project(pid)
     except Exception as e:  # noqa: BLE001
@@ -572,7 +604,7 @@ async def submit_job(req: JobRequest, x_api_key: str | None = Header(default=Non
     project, conv, prompt = await asyncio.to_thread(_prepare_turn, req.message, req.conversation_id)
     job = store.create_job(project["id"], conv["id"], req.message)
     sources_keys = project.get("sources") or ["openalex"]
-    asyncio.create_task(_run_job(job["id"], project["id"], conv["id"], prompt, sources_keys))
+    asyncio.create_task(_run_job(job["id"], project["id"], conv["id"], prompt, sources_keys, req.message))
     return {
         "job_id": job["id"],
         "conversation_id": conv["id"],

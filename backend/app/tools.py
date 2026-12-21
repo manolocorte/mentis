@@ -217,6 +217,7 @@ def remember(kind: str, title: str, body: str) -> str:
     if not title or not body:
         return "need a title and a body"
     get_store().add_note(pid, kind, title, body)
+    current().remembered += 1
     return f"Saved to the project notebook: [{kind}] {title}"
 
 
@@ -442,12 +443,29 @@ def _html_to_text(html: str) -> tuple[str, str]:
     return p.title.strip(), re.sub(r"\n\s*\n+", "\n", text).strip()
 
 
+# Shadow libraries and open proxies: the Researcher once tried Sci-Hub and a CORS proxy to get
+# round a paywall. Refused in code (every hop of every fetch), not just discouraged in a prompt.
+_BLOCKED_HOSTS = ("sci-hub", "scihub", "libgen", "library.lol", "z-lib", "zlibrary", "annas-archive",
+                  "booksc", "allorigins", "corsproxy", "cors-anywhere", "thingproxy", "proxysite")
+
+
+def _blocked_host(url: str) -> bool:
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(url).hostname or "").lower()
+    return any(b in host for b in _BLOCKED_HOSTS) or any(b in url.lower().split("?", 1)[-1]
+                                                          for b in ("sci-hub", "libgen"))
+
+
 def _web_get(url: str) -> httpx.Response:
     """GET following up to 10 redirects, re-checking every hop is a public address. Keeps
     cookies across hops: publishers (Springer, Elsevier) bounce DOI links through a
     cookie-setting sign-in loop of ~7 hops."""
     with httpx.Client(timeout=25, follow_redirects=False) as client:
         for _ in range(11):
+            if _blocked_host(url):
+                raise ValueError("refusing: shadow library or proxy (paywall circumvention is not "
+                                 "allowed). Use the abstract, an open-access copy, or ask the user to upload the PDF.")
             if not _public_url(url):
                 raise ValueError(f"refusing non-public URL: {url}")
             r = client.get(url, headers=_ua_for(url))

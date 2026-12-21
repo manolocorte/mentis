@@ -52,6 +52,7 @@ def test_pdf_via_citation_meta():
 
     page = b'<html><meta name="citation_pdf_url" content="https://pub.example/a.pdf"/></html>'
     seen = []
+    real_get = tools._web_get
     tools._web_get = lambda u: seen.append(u) or R(page if not u.endswith(".pdf") else buf.getvalue())
     pdf = getattr(tools.fetch_pdf_text, "_tool_func", tools.fetch_pdf_text)
     out = pdf("https://pub.example/article/1")
@@ -59,8 +60,24 @@ def test_pdf_via_citation_meta():
     assert "no extractable text" in out  # reached and parsed the (blank) PDF
     tools._web_get = lambda u: R(b"<html>paywall</html>")
     assert "not a PDF" in pdf("https://pub.example/article/2")
+    tools._web_get = real_get
 
 
 if __name__ == "__main__":
     test_pdf_via_citation_meta()
+    print("ok")
+
+
+def test_no_paywall_circumvention():
+    fetch = getattr(tools.fetch_url, "_tool_func", tools.fetch_url)
+    for u in ["https://sci-hub.se/10.1016/j.enconman.2015.11.009",
+              "https://api.allorigins.win/raw?url=https://doi.org/10.1016/x",
+              "https://libgen.is/scimag/10.1016/x",
+              "https://example.org/fetch?u=https://sci-hub.ru/10.1/x"]:
+        assert "refusing: shadow library or proxy" in fetch(u), u
+    assert not tools._blocked_host("https://link.springer.com/content/pdf/10.1007/x.pdf")
+
+
+if __name__ == "__main__":
+    test_no_paywall_circumvention()
     print("ok")

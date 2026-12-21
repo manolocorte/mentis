@@ -34,6 +34,7 @@ class SourceCollector:
     _lock: threading.Lock = field(default_factory=threading.Lock)
     research_calls: int = 0  # research() calls this run; capped in agents.research
     last_draft: str = ""    # Writer's latest output: salvaged if the run fails after drafting
+    remembered: int = 0      # notes the agent saved this run (the preference safety net skips if > 0)
     computed: list = field(default_factory=list)  # Analyst outputs this run: handed to the Writer
     plan: list = field(default_factory=list)  # visible task list (update_plan), streamed to the UI
     plan_rev: int = 0
