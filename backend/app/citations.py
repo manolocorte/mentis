@@ -155,6 +155,15 @@ def check_figures(body: str, sources: list) -> tuple[str, int]:
     return "\n".join(out_lines), flagged
 
 
+def figure_problems(draft: str) -> list[str]:
+    """Sentences/rows of a draft whose cited figures aren't in the retrieved text (cheap, no
+    network): feedback for the Writer's one revision pass."""
+    out, n = check_figures(_normalize_cites(draft), current().items)
+    if not n:
+        return []
+    return [seg.strip() for seg in re.split(r"(?<=[.!?])\s+|\n", out) if _UNVERIFIED.strip() in seg]
+
+
 def finalize_with_references(text: str) -> tuple[str, list[dict]]:
     """Return (text_with_verified_references, citation_records). Network-bound — call via to_thread."""
     coll = current()

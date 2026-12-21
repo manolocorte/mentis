@@ -128,3 +128,38 @@ if __name__ == "__main__":
     test_writer_gets_full_text()
     test_window()
     print("ok")
+
+
+def test_writer_revises_unsupported_figures():
+    """Verification loop: a draft citing a figure not in the source gets one revision pass."""
+    from app import agents
+    from app.sources import Source
+
+    calls = []
+
+    class _Writer:
+        def __init__(self, **_):
+            pass
+
+        def __call__(self, msg):
+            calls.append(msg)
+            return "Loss fell to 25.5 % [1]." if len(calls) == 1 else "Retention was 74.5 % [1]."
+
+    agents.Agent, agents._draft_models = _Writer, lambda: [lambda: None]
+    sources.reset_run()
+    sources.current().add(Source(title="p", authors="", year="", venue="", doi="10.1/p",
+                                 text="74.5 % retention after 140 cycles"))
+    fn = getattr(agents.draft_section, "_tool_func", agents.draft_section)
+    out = fn("summarize", "[1] p")
+    assert len(calls) == 2 and "CHECK FAILED" in calls[1] and "25.5 %" in calls[1], calls
+    assert out == "Retention was 74.5 % [1]." and sources.current().last_draft == out
+    calls.clear()  # a clean draft is not revised
+    sources.current().last_draft = ""
+    _Writer.__call__ = lambda self, msg: calls.append(msg) or "Retention was 74.5 % [1]."
+    fn("summarize", "[1] p")
+    assert len(calls) == 1
+
+
+if __name__ == "__main__":
+    test_writer_revises_unsupported_figures()
+    print("ok")

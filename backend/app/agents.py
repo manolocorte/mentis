@@ -19,6 +19,7 @@ from strands.event_loop._retry import ModelRetryStrategy
 from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 
 from . import models, prompts, sandbox, sources, tools
+from .citations import figure_problems
 from .sources import current as run_state  # draft_section has a parameter named "sources"
 from .config import get_settings
 
@@ -105,7 +106,7 @@ AVAILABLE_SOURCES = [
 ]
 
 
-MAX_RESEARCH_CALLS = 2  # ponytail: per-answer cap; make it a setting if 2 proves too tight
+MAX_RESEARCH_CALLS = 3  # allows one parallel batch of 2-3 sub-questions  # ponytail: fixed cap; make it a setting if 3 proves tight
 RESEARCHER_STEPS = 8  # search + fetch a few pages; the cap still stops a loop
 
 
@@ -194,6 +195,20 @@ def draft_section(request: str, sources: str) -> str:
             )
             draft = str(writer(message))
             run_state().last_draft = draft
+            problems = figure_problems(draft)
+            if problems:  # verification loop: one revision with the exact failures (stop-hook style)
+                logger.info("writer: %d figure(s) not in sources; asking for one revision", len(problems))
+                fix = Agent(model=make_model(), system_prompt=prompts.WHITEPAPER_PROMPT,
+                            callback_handler=None, hooks=[_limiter("writer-fix")], retry_strategy=_retry())
+                revised = str(fix(
+                    message + "\n\nYOUR DRAFT:\n" + draft + "\n\nCHECK FAILED — these figures are not in "
+                    "the cited source text (marked *(not in source)*):\n- " + "\n- ".join(problems)
+                    + "\n\nReturn the full corrected draft: for each, quote the exact figure from the "
+                    "source text, or remove the claim, or state it as your own calculation with the inputs "
+                    "shown. Change nothing else."))
+                if revised.strip():
+                    draft = revised
+                    run_state().last_draft = draft
             return draft
         except Exception as e:  # noqa: BLE001
             last_err = e

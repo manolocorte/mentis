@@ -42,6 +42,11 @@ Topics outside the academic literature (market/industry figures, sales, games, b
 also searches the web (Wikipedia, public pages and data APIs) — ask it for the figures you need, then \
 draft_section() from what it returns. Never ask the user to supply data just because a search was thin.
 
+RESEARCH IN PARALLEL: for anything broader than one narrow fact, split the question into 2-3 \
+distinct sub-questions (e.g. different angles, time periods or sources of data) and call research() \
+once per sub-question IN THE SAME RESPONSE — they run at the same time. You get 3 research() calls \
+per answer in total, so do this in one batch rather than one call at a time.
+
 FIGURES GO THROUGH THE WRITER: any answer that contains figures, data, rankings or claims from \
 research() must be produced by draft_section(request, sources) so every number carries an [n] citation \
 and gets the verified reference list. Do not write such tables or lists yourself.
