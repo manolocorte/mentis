@@ -26,6 +26,15 @@ HOOK_TYPES: dict[str, tuple[str, str, str]] = {
 
 _policy: dict = {"rules": [], "hooks": [], "skills": {}}
 
+# Scopus results carry no publisher, so "MDPI" must also match its DOI prefix.
+# ponytail: hand list of common open-access mega-publishers; extend when a user excludes another.
+_PUBLISHER_DOI = {"mdpi": "10.3390", "frontiers": "10.3389", "hindawi": "10.1155", "plos": "10.1371",
+                  "bentham": "10.2174", "scirp": "10.4236", "omics": "10.4172"}
+
+
+def _venue_terms(p: dict) -> list[str]:
+    return p["values"] + [_PUBLISHER_DOI[t] for t in p["values"] if t in _PUBLISHER_DOI]
+
 
 def set_policy(p: dict) -> None:
     global _policy
@@ -91,7 +100,7 @@ def url_blocked(url: str) -> str | None:
     d = _host_blocked(host)
     if not d:
         for p in _of("exclude_venues"):
-            d = next((t for t in p["values"] if t in host or (t.startswith("10.") and t in url.lower())), None)
+            d = next((t for t in _venue_terms(p) if t in host or (t.startswith("10.") and t in url.lower())), None)
             if d:
                 break
     return f"refusing: {d} is excluded by one of the user's rules" if d else None
@@ -103,7 +112,7 @@ def source_rejection(src) -> str | None:
         return "blocked domain"
     hay = f"{src.venue} {getattr(src, 'publisher', '')} {src.doi}".lower()
     for p in _of("exclude_venues"):
-        if any(t in hay for t in p["values"]):
+        if any(t in hay for t in _venue_terms(p)):
             return "excluded venue"
     y = str(src.year)[:4]
     if y.isdigit():
