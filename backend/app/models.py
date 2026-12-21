@@ -105,4 +105,4 @@ def editor_model() -> Model:
 
 
 def editor_fallback_model() -> Model:
-    return _model(get_settings().model_supervisor, temperature=0.3, max_tokens=4096)  # Nova fallback
+    return _model(get_settings().model_supervisor, temperature=0.3, max_tokens=8000)  # fallback; gpt-oss spends part of it on reasoning

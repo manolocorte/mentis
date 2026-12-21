@@ -18,6 +18,7 @@ from strands.event_loop._retry import ModelRetryStrategy
 from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 
 from . import models, prompts, sandbox, sources, tools
+from .sources import current as run_state  # draft_section has a parameter named "sources"
 from .config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -152,7 +153,7 @@ def draft_section(request: str, sources: str) -> str:
                 retry_strategy=_retry(),
             )
             draft = str(writer(message))
-            sources.current().last_draft = draft
+            run_state().last_draft = draft
             return draft
         except Exception as e:  # noqa: BLE001
             last_err = e

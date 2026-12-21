@@ -39,3 +39,26 @@ def test_salvage():
 if __name__ == "__main__":
     test_salvage()
     print("ok")
+
+
+def test_draft_section_records_draft():
+    """The real draft_section stores its output for salvage (it once crashed on a name clash)."""
+    from app import agents
+
+    class _FakeAgent:
+        def __init__(self, **_):
+            pass
+
+        def __call__(self, _msg):
+            return "draft text [1]"
+
+    agents.Agent, agents._draft_models = _FakeAgent, lambda: [lambda: None]
+    sources.reset_run()
+    fn = getattr(agents.draft_section, "_tool_func", agents.draft_section)
+    assert fn("req", "[1] src") == "draft text [1]"
+    assert sources.current().last_draft == "draft text [1]"
+
+
+if __name__ == "__main__":
+    test_draft_section_records_draft()
+    print("ok")
