@@ -89,11 +89,11 @@ def supervisor_model() -> Model:
 
 
 def worker_model() -> Model:
-    return _model(get_settings().model_worker, temperature=0.2, max_tokens=1500)
+    return _model(get_settings().model_worker, temperature=0.2, max_tokens=4000)  # room for gpt-oss reasoning
 
 
 def draft_model() -> Model:
-    return _model(get_settings().model_draft, temperature=0.3, max_tokens=4000)
+    return _model(get_settings().model_draft, temperature=0.3, max_tokens=8000)  # room for gpt-oss reasoning
 
 
 def verify_model() -> Model:
