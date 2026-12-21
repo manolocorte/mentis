@@ -165,15 +165,36 @@ def fetch_pdf_text(url: str, max_chars: int = 8000) -> str:
     """Download an open-access PDF by URL and extract its text (truncated). Use to read a
     specific paper when the abstract is not enough.
     """
-    try:
-        from pypdf import PdfReader
+    from pypdf import PdfReader
 
+    m = _DOI_RE.search(url)
+    doi = m.group(1).rstrip(".,;)") if m and ("doi.org/" in url or url.startswith("10.")) else ""
+    meta: dict = {}
+    try:
+        if doi:  # DOI links land on the publisher's web page, not the PDF: ask OpenAlex for the OA copy
+            oa, meta = _open_access_pdf(doi)
+            url = oa or (url if url.startswith("http") else f"https://doi.org/{doi}")
         r = _web_get(url)  # public addresses only (no metadata-endpoint SSRF), re-checked per redirect
-        reader = PdfReader(io.BytesIO(r.content))
-        text = "\n".join((page.extract_text() or "") for page in reader.pages)
+        if not r.content.startswith(b"%PDF"):
+            pm = _PDF_META.search(r.text)  # article pages name their PDF in a citation_pdf_url tag
+            if not pm:
+                return ("This link is a web page, not a PDF, and no open-access PDF was found "
+                        "(likely paywalled). Use the abstract, or ask the user to upload the PDF.")
+            r = _web_get(pm.group(1) or pm.group(2))
+        text = "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(r.content)).pages)
     except Exception as e:  # noqa: BLE001
         return f"could not fetch/parse PDF: {e}"
-    return text[:max_chars] if text.strip() else "PDF had no extractable text."
+    if not text.strip():
+        return "PDF had no extractable text (scanned?)."
+    head = ""
+    if doi:  # citable, and the figure check can read the full text
+        authors = ", ".join(a["author"]["display_name"] for a in (meta.get("authorships") or [])[:3])
+        idx = current().add(Source(title=meta.get("title") or doi, authors=authors,
+                                   year=str(meta.get("publication_year") or "n.d."),
+                                   venue=((meta.get("primary_location") or {}).get("source") or {}).get("display_name") or "",
+                                   doi=doi, abstract=text[:1500], text=text))
+        head = f"[{idx}] {meta.get('title') or doi} — https://doi.org/{doi}\n"
+    return head + text[:max_chars]
 
 
 def _extract_text(path) -> str:
@@ -340,17 +361,35 @@ def _html_to_text(html: str) -> tuple[str, str]:
 
 
 def _web_get(url: str) -> httpx.Response:
-    """GET following up to 5 redirects, re-checking every hop is a public address."""
-    for _ in range(6):
-        if not _public_url(url):
-            raise ValueError(f"refusing non-public URL: {url}")
-        r = httpx.get(url, headers=_ua_for(url), timeout=25, follow_redirects=False)
-        if r.is_redirect:
-            url = str(r.next_request.url) if r.next_request else r.headers["location"]
-            continue
-        r.raise_for_status()
-        return r
+    """GET following up to 10 redirects, re-checking every hop is a public address. Keeps
+    cookies across hops: publishers (Springer, Elsevier) bounce DOI links through a
+    cookie-setting sign-in loop of ~7 hops."""
+    with httpx.Client(timeout=25, follow_redirects=False) as client:
+        for _ in range(11):
+            if not _public_url(url):
+                raise ValueError(f"refusing non-public URL: {url}")
+            r = client.get(url, headers=_ua_for(url))
+            if r.is_redirect:
+                url = str(r.next_request.url) if r.next_request else r.headers["location"]
+                continue
+            r.raise_for_status()
+            return r
     raise ValueError("too many redirects")
+
+
+_DOI_RE = re.compile(r"(10\.\d{4,9}/\S+)")
+_PDF_META = re.compile(r"""<meta[^>]*name=["']citation_pdf_url["'][^>]*content=["']([^"']+)|"""
+                       r"""<meta[^>]*content=["']([^"']+)["'][^>]*name=["']citation_pdf_url""", re.I)
+
+
+def _open_access_pdf(doi: str) -> tuple[str, dict]:
+    """(PDF URL of a legal open-access copy, OpenAlex record) for a DOI; ("", {}) if none."""
+    try:
+        j = httpx.get(f"https://api.openalex.org/works/doi:{doi}", headers=_ua(), timeout=20).json()
+    except Exception:  # noqa: BLE001
+        return "", {}
+    loc = j.get("best_oa_location") or {}
+    return loc.get("pdf_url") or (j.get("open_access") or {}).get("oa_url") or "", j
 
 
 @tool

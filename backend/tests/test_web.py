@@ -33,3 +33,34 @@ def test_web():
 if __name__ == "__main__":
     test_web()
     print("ok")
+
+
+def test_pdf_via_citation_meta():
+    """An article web page (not a PDF) is followed to the PDF its citation_pdf_url tag names."""
+    import io
+
+    from pypdf import PdfWriter
+
+    buf = io.BytesIO()
+    w = PdfWriter()
+    w.add_blank_page(width=72, height=72)
+    w.write(buf)
+
+    class R:
+        def __init__(self, content):
+            self.content, self.text = content, content.decode("latin-1")
+
+    page = b'<html><meta name="citation_pdf_url" content="https://pub.example/a.pdf"/></html>'
+    seen = []
+    tools._web_get = lambda u: seen.append(u) or R(page if not u.endswith(".pdf") else buf.getvalue())
+    pdf = getattr(tools.fetch_pdf_text, "_tool_func", tools.fetch_pdf_text)
+    out = pdf("https://pub.example/article/1")
+    assert seen == ["https://pub.example/article/1", "https://pub.example/a.pdf"], seen
+    assert "no extractable text" in out  # reached and parsed the (blank) PDF
+    tools._web_get = lambda u: R(b"<html>paywall</html>")
+    assert "not a PDF" in pdf("https://pub.example/article/2")
+
+
+if __name__ == "__main__":
+    test_pdf_via_citation_meta()
+    print("ok")
