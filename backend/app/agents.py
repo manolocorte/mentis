@@ -95,12 +95,23 @@ AVAILABLE_SOURCES = [
 ]
 
 
+MAX_RESEARCH_CALLS = 2  # ponytail: per-answer cap; make it a setting if 2 proves too tight
+
+
 @tool
 def research(topic: str) -> str:
     """Gather and curate the most relevant peer-reviewed sources for a topic. Returns a
     numbered list of sources (with [n] citation indices) plus relevance notes. Call this
     before writing anything that needs grounding.
     """
+    run = sources.current()
+    run.research_calls += 1
+    if run.research_calls > MAX_RESEARCH_CALLS:
+        # gpt-oss re-searches with reworded queries when results are thin (e.g. non-academic
+        # topics) until it hits the step cap; Nova just answered. Force the answer instead.
+        return ("Search budget for this answer is used up: do NOT call research() again. Answer now "
+                "from the sources already found (or general knowledge, clearly labelled as such) and "
+                "say plainly where the data was thin.")
     active = sources.active_sources()
     tool_list = [SOURCE_TOOLS[k] for k in active if k in SOURCE_TOOLS] or [tools.search_literature]
     researcher = Agent(

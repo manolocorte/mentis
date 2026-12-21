@@ -35,6 +35,13 @@ def test_switch():
     s.llm_provider = "bedrock"
     assert isinstance(models.supervisor_model(), BedrockModel)
 
+    # research() is capped per answer: past the cap it returns a stop note without calling a model.
+    from app import agents, sources
+    run = sources.reset_run()
+    run.research_calls = agents.MAX_RESEARCH_CALLS
+    research = getattr(agents.research, "_tool_func", agents.research)
+    assert "do NOT call research() again" in research("anything")
+
 
 if __name__ == "__main__":
     test_switch()
