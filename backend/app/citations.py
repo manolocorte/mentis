@@ -88,11 +88,70 @@ def _check_support(draft: str, pairs: list[tuple[int, object]]) -> dict[int, boo
         return {}
 
 
+_NUM = re.compile(
+    r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?:\s*(million|billion|thousand|M|B|bn|k)\b)?",
+)
+_MULT = {"million": 1e6, "m": 1e6, "billion": 1e9, "b": 1e9, "bn": 1e9, "thousand": 1e3, "k": 1e3}
+_UNVERIFIED = " *(not in source)*"
+
+
+def _figures(text: str) -> list[tuple[re.Match, float]]:
+    """Numbers worth checking, with their value. Years and small bare counts are skipped:
+    they're nearly always present in a long page, so checking them proves nothing."""
+    out = []
+    for m in _NUM.finditer(text):
+        v = float(m.group(1).replace(",", ""))
+        unit = m.group(2)
+        if unit:
+            v *= _MULT[unit.lower()]
+        elif v < 100 or (1900 <= v <= 2100 and "." not in m.group(1)):
+            continue  # ponytail: bare ranks/counts/years unchecked; tighten if they get faked
+        out.append((m, v))
+    return out
+
+
+def check_figures(body: str, sources: list) -> tuple[str, int]:
+    """Code check (not a model): every figure next to an [n] citation must appear in the text
+    actually retrieved from source n, within 3% (rounding). Figures that don't are marked
+    "(not in source)". Only sources with retrieved text are judged (web pages; academic
+    abstracts are too short to hold a paper's numbers). Returns (body, n_flagged)."""
+    flagged = 0
+    out_lines = []
+    for line in body.split("\n"):
+        # sentences within the line (table rows stay whole: one row = one claim)
+        parts = re.split(r"(?<=[.!?])\s+(?=[A-Z])", line) if "|" not in line else [line]
+        new_parts = []
+        for seg in parts:
+            evidence = []
+            for n in _cited_numbers(seg):
+                if 1 <= n <= len(sources):
+                    s = sources[n - 1]
+                    ev = s.text or (s.abstract if s.url else "")
+                    if ev:
+                        evidence.append(ev)
+            if not evidence:
+                new_parts.append(seg)
+                continue
+            known = [v for ev in evidence for _, v in _figures(ev)]
+            plain = _CITE_GROUP.sub(lambda m: " " * len(m.group(0)), seg)  # don't check the [n] markers
+            for m, v in reversed(_figures(plain)):
+                if not any(abs(v - k) <= 0.03 * max(v, k) for k in known):
+                    seg = seg[: m.end()] + _UNVERIFIED + seg[m.end():]
+                    flagged += 1
+            new_parts.append(seg)
+        out_lines.append(" ".join(new_parts))
+    return "\n".join(out_lines), flagged
+
+
 def finalize_with_references(text: str) -> tuple[str, list[dict]]:
     """Return (text_with_verified_references, citation_records). Network-bound — call via to_thread."""
     coll = current()
     cited = _cited_numbers(text)
     body = _strip_model_refs(text)
+    body, n_flagged = check_figures(body, coll.items)
+    if n_flagged:
+        body += (f"\n\n> ⚠ {n_flagged} figure(s) marked *(not in source)* do not appear in the text "
+                 "retrieved from the cited source. Treat them as unverified.")
 
     pairs = [(n, coll.items[n - 1]) for n in cited if 1 <= n <= len(coll.items)]
     for _, s in pairs:

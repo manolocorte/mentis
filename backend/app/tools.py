@@ -408,6 +408,6 @@ def fetch_url(url: str, max_chars: int = 12000) -> str:
         title = unquote(parts.path[6:]).replace("_", " ") + " (Wikipedia)"
     title = title or url
     idx = current().add(Source(title=title, authors="", year="n.d.", venue=urlsplit(url).hostname or "",
-                               doi="", abstract=text[:1500], url=url))
+                               doi="", abstract=text[:1500], url=url, text=text))
     cut = f"\n[truncated: {len(text)} chars total]" if len(text) > max_chars else ""
     return f"[{idx}] {title} — {url}\n{text[:max_chars]}{cut}"

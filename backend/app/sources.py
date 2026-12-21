@@ -24,6 +24,7 @@ class Source:
     verified: bool = False    # DOI resolves
     supported: bool | None = None  # Validator: does the source back the claim it's cited for
     url: str = ""             # web sources (web_search/fetch_url): no DOI, cite by URL
+    text: str = ""            # full retrieved page text: citations.check_figures reads it
 
 
 @dataclass
