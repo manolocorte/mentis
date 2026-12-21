@@ -151,7 +151,9 @@ def draft_section(request: str, sources: str) -> str:
                 hooks=[_limiter("writer")],
                 retry_strategy=_retry(),
             )
-            return str(writer(message))
+            draft = str(writer(message))
+            sources.current().last_draft = draft
+            return draft
         except Exception as e:  # noqa: BLE001
             last_err = e
             _note_model_failure(e)

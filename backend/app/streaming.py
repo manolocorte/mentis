@@ -23,7 +23,7 @@ from strands import Agent
 from .citations import finalize_with_references
 from .config import get_settings
 from .sandbox import produced_artifacts, reset_artifacts
-from .sources import reset_run
+from .sources import current, reset_run
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,10 @@ async def run_agent_sse(
         final_text = _finalize(raw)
         citations: list[dict] = []
         if timed_out or not final_text.strip():
-            # Hit the wall-clock ceiling or produced nothing usable → bail gracefully.
+            # Hit the wall-clock ceiling or produced nothing usable → keep the Writer's draft if
+            # there is one, else bail gracefully.
+            final_text = current().last_draft
+        if not final_text.strip():
             final_text = TOO_COMPLEX
         else:
             final_text, citations = await asyncio.to_thread(finalize_with_references, final_text)
@@ -139,7 +142,15 @@ async def run_agent_sse(
         # Step-cap abort, model error after the single retry, etc. Log the real cause,
         # show the user a calm message rather than a raw stack/error event.
         logger.exception("agent run failed")
+        text, citations = TOO_COMPLEX, []
+        if current().last_draft:
+            # The run died AFTER the Writer finished (e.g. one extra step over the cap): the draft
+            # is the answer — don't throw finished work away.
+            logger.info("run failed after drafting: returning the Writer's draft")
+            text, citations = await asyncio.to_thread(finalize_with_references, current().last_draft)
+            if citations:
+                yield _sse("citations", {"items": citations})
         if sink is not None:
-            sink["text"] = TOO_COMPLEX
-            sink["citations"] = []
-        yield _sse("run_finished", {"text": TOO_COMPLEX})
+            sink["text"] = text
+            sink["citations"] = citations
+        yield _sse("run_finished", {"text": text})
