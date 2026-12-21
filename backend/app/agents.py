@@ -10,11 +10,12 @@ runs rather than at the orchestrator's discretion.
 """
 from __future__ import annotations
 
+import json
 import logging
 
 from strands import Agent, tool
 from strands.event_loop._retry import ModelRetryStrategy
-from strands.hooks import BeforeModelCallEvent, HookProvider, HookRegistry
+from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent, HookProvider, HookRegistry
 
 from . import models, prompts, sandbox, sources, tools
 from .config import get_settings
@@ -40,6 +41,13 @@ class StepLimiter(HookProvider):
 
     def register_hooks(self, registry: HookRegistry, **_: object) -> None:
         registry.add_callback(BeforeModelCallEvent, self._on_model_call)
+        registry.add_callback(BeforeToolCallEvent, self._on_tool_call)
+
+    def _on_tool_call(self, event: BeforeToolCallEvent) -> None:
+        """One log line per tool call, for every agent: debugging is 'check the logs'."""
+        tu = event.tool_use
+        args = json.dumps(tu.get("input"), ensure_ascii=False, default=str)
+        logger.info("[%s] step %d tool %s %s", self.label, self.count, tu.get("name"), args[:200])
 
     def _on_model_call(self, _event: BeforeModelCallEvent) -> None:
         self.count += 1

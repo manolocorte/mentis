@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import mimetypes
 import re
 import secrets
@@ -31,6 +32,16 @@ from .streaming import run_agent_sse
 
 settings = get_settings()
 store = get_store()
+
+# Our own INFO logs (tool calls, fallbacks) to stderr → journald. Scoped to the "app" logger so
+# third-party INFO noise (httpx request URLs, which can carry API keys) stays out of the logs.
+_app_log = logging.getLogger("app")
+if not _app_log.handlers:
+    _h = logging.StreamHandler()
+    _h.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+    _app_log.addHandler(_h)
+    _app_log.setLevel(logging.INFO)
+    _app_log.propagate = False
 
 app = FastAPI(title="Mentis-lean", version="0.2.0")
 app.add_middleware(
@@ -108,7 +119,10 @@ def _build_prompt(
     project: dict | None, history: list[dict], message: str, files: list[str] | None = None
 ) -> str:
     """Compose the agent prompt with project brief + recent history (continuity)."""
-    parts: list[str] = []
+    from datetime import date
+
+    # The model has no clock: "last decade" / "recent" need today's date to become a real range.
+    parts: list[str] = [f"TODAY: {date.today().isoformat()}"]
     if project and project.get("brief"):
         parts.append("PROJECT BRIEF (the paper you are helping with):\n" + project["brief"])
     if files:
