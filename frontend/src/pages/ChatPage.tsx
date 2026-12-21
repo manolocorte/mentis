@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   ArrowUp,
   AlertTriangle,
@@ -157,7 +158,7 @@ function AssistantBubble({ msg }: { msg: AssistantMessage }) {
       {msg.status === 'streaming' && <ActivityLine label={msg.activity || 'Working'} />}
       {msg.content && (
         <div className="assistant-prose">
-          <ReactMarkdown components={MD_COMPONENTS}>{msg.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{msg.content}</ReactMarkdown>
         </div>
       )}
       <ToolTimeline tools={msg.tools} />

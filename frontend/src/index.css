@@ -34,3 +34,8 @@ body { @apply font-sans text-stone-800 antialiased; }
 .assistant-prose pre code { @apply bg-transparent p-0; }
 .assistant-prose blockquote { @apply border-l-2 border-mentis-400 pl-3 italic text-stone-600 dark:text-stone-400 text-sm; }
 .assistant-prose a { @apply text-mentis-700 dark:text-mentis-300 underline underline-offset-2; }
+/* GFM tables (remark-gfm): scroll sideways on narrow screens instead of squashing */
+.assistant-prose table { @apply block overflow-x-auto w-max max-w-full text-[0.82rem] mb-3 border-collapse; }
+.assistant-prose th { @apply text-left font-semibold text-stone-900 dark:text-stone-100 bg-stone-100 dark:bg-stone-800 px-2.5 py-1.5 border-b border-stone-300 dark:border-stone-700; }
+.assistant-prose td { @apply px-2.5 py-1.5 border-b border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300 align-top; }
+.assistant-prose del { @apply text-stone-500; }

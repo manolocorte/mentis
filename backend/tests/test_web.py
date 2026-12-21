@@ -27,6 +27,7 @@ def test_web():
     citations._check_support = lambda body, pairs: {1: True}  # skip the Validator model call
     out, recs = citations.finalize_with_references("Terraria sold 58 million copies [1].")
     assert "https://en.wikipedia.org/wiki/X" in out and "[web source]" in out and recs[0]["url"]
+    assert "## References\n\n[1]" in out  # blank-line separated, or Markdown merges the entries
 
 
 if __name__ == "__main__":

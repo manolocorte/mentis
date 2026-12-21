@@ -133,4 +133,5 @@ def finalize_with_references(text: str) -> tuple[str, list[dict]]:
 
     if len(lines) <= 3:
         return body, records
-    return body + "\n" + "\n".join(lines), records
+    # blank line between entries: Markdown merges single-newline lines into one paragraph
+    return body + "\n\n" + "\n\n".join(ln for ln in lines if ln), records
